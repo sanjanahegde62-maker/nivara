@@ -64,11 +64,11 @@ public class AuthService {
 
     @Transactional
     public User register(String name, String email, String password, String phone, @NotNull Role role) {
-        if (role != null && role != Role.TENANT) {
+        if (role != null && role != Role.TENANT && role != Role.OWNER) {
             throw new IllegalArgumentException(
-                    "Public registration is only permitted for tenants. Owners and staff must onboard through authorized workflows.");
+                    "Public registration is only permitted for tenants and property owners. Staff must onboard through owner invitations.");
         }
-        Role effectiveRole = Role.TENANT;
+        Role effectiveRole = (role == Role.OWNER) ? Role.OWNER : Role.TENANT;
         String normalizedEmail = normalizeEmail(email);
         if (userRepository.existsByEmailIgnoreCase(normalizedEmail)
                 || !userRepository.findAllByNormalizedEmail(normalizedEmail).isEmpty()) {
@@ -90,7 +90,7 @@ public class AuthService {
         user.setUpdatedAt(now);
         User savedUser = userRepository.save(user);
 
-        log.info("AUDIT: Registered new user {} (id={}) with role TENANT", savedUser.getEmail(), savedUser.getId());
+        log.info("AUDIT: Registered new user {} (id={}) with role {}", savedUser.getEmail(), savedUser.getId(), effectiveRole);
 
         // Generate and dispatch verification email
         try {
@@ -178,6 +178,16 @@ public class AuthService {
                 linkedUser.getRoles().add(linkedUser.getRole());
                 changed = true;
             }
+            if (requestedRole == Role.OWNER
+                    && linkedUser.getRole() != Role.ADMIN
+                    && !linkedUser.getRoles().contains(Role.ADMIN)
+                    && !linkedUser.getRoles().contains(Role.OWNER)) {
+                linkedUser.getRoles().add(Role.OWNER);
+                linkedUser.setRole(Role.OWNER);
+                changed = true;
+                log.info("AUDIT: Enabled OWNER role via Google Sign-In for existing user id={} (email={})",
+                        linkedUser.getId(), linkedUser.getEmail());
+            }
             if (changed) {
                 linkedUser.setUpdatedAt(LocalDateTime.now());
                 return userRepository.save(linkedUser);
@@ -188,11 +198,23 @@ public class AuthService {
         // 2. Try finding existing user by verified email (Safe Account Linking)
         if (!emailMatches.isEmpty()) {
             User primaryUser = selectPrimaryAccount(emailMatches);
-            return linkGoogleIdentityToUser(primaryUser, googleInfo.googleId());
+            User linked = linkGoogleIdentityToUser(primaryUser, googleInfo.googleId());
+            if (requestedRole == Role.OWNER
+                    && linked.getRole() != Role.ADMIN
+                    && !linked.getRoles().contains(Role.ADMIN)
+                    && !linked.getRoles().contains(Role.OWNER)) {
+                linked.getRoles().add(Role.OWNER);
+                linked.setRole(Role.OWNER);
+                linked.setUpdatedAt(LocalDateTime.now());
+                linked = userRepository.save(linked);
+                log.info("AUDIT: Enabled OWNER role via Google Sign-In for linked user id={} (email={})",
+                        linked.getId(), linked.getEmail());
+            }
+            return linked;
         }
 
-        // 3. Register new user via Google - unconditionally default new users to TENANT
-        Role assignedRole = Role.TENANT;
+        // 3. Register new user via Google - allow TENANT or OWNER; never ADMIN or staff
+        Role assignedRole = (requestedRole == Role.OWNER) ? Role.OWNER : Role.TENANT;
         User newUser = new User();
         newUser.setName(googleInfo.name());
         newUser.setEmail(normalizedEmail);
@@ -209,7 +231,8 @@ public class AuthService {
         newUser.setUpdatedAt(now);
 
         User savedUser = userRepository.save(newUser);
-        log.info("AUDIT: Created new user via Google Sign-In: {} (id={}) with role: TENANT", savedUser.getEmail(), savedUser.getId());
+        log.info("AUDIT: Created new user via Google Sign-In: {} (id={}) with role: {}",
+                savedUser.getEmail(), savedUser.getId(), assignedRole);
         return savedUser;
     }
 

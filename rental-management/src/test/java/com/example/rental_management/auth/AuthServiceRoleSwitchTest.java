@@ -105,13 +105,17 @@ class AuthServiceRoleSwitchTest {
         when(passwordEncoder.encode(anyString())).thenReturn("encoded-password");
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        // Public registration succeeds for TENANT
+        // Public registration succeeds for TENANT and OWNER
         User registered = authService.register("New Account", "tenant@example.test", "SecurePass1!", null, Role.TENANT);
         assertEquals(Role.TENANT, registered.getRole());
         assertEquals(EnumSet.of(Role.TENANT), registered.getRoles());
 
-        // Privileged roles must be rejected
-        for (Role privilegedRole : new Role[]{Role.OWNER, Role.MANAGER, Role.MAINTENANCE_STAFF}) {
+        User registeredOwner = authService.register("New Owner", "owner@example.test", "SecurePass1!", null, Role.OWNER);
+        assertEquals(Role.OWNER, registeredOwner.getRole());
+        assertEquals(EnumSet.of(Role.OWNER), registeredOwner.getRoles());
+
+        // Admin and staff roles must still be rejected
+        for (Role privilegedRole : new Role[]{Role.ADMIN, Role.MANAGER, Role.MAINTENANCE_STAFF}) {
             assertThrows(IllegalArgumentException.class, () ->
                     authService.register("New Account", privilegedRole.name().toLowerCase() + "@example.test",
                             "SecurePass1!", null, privilegedRole));

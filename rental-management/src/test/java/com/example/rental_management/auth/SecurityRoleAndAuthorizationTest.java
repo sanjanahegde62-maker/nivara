@@ -91,17 +91,28 @@ class SecurityRoleAndAuthorizationTest {
     // ──────────────────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("Public registration rejects OWNER role with IllegalArgumentException (HTTP 400)")
-    void testPublicRegistrationRejectsOwner() {
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
-                authService.register("Malicious User", "attacker@test.com", "SecretPass1!", null, Role.OWNER));
-        assertTrue(ex.getMessage().contains("Public registration is only permitted for tenants"));
-        verify(userRepository, never()).save(any());
+    @DisplayName("Public registration accepts OWNER role with isolated account")
+    void testPublicRegistrationAcceptsOwner() {
+        when(userRepository.existsByEmailIgnoreCase("owner@test.com")).thenReturn(false);
+        when(passwordEncoder.encode(anyString())).thenReturn("hashed-pwd");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+            User u = invocation.getArgument(0);
+            u.setId(102L);
+            return u;
+        });
+
+        User created = authService.register("New Owner", "owner@test.com", "SecretPass1!", null, Role.OWNER);
+        assertNotNull(created);
+        assertEquals(Role.OWNER, created.getRole());
+        assertTrue(created.getRoles().contains(Role.OWNER));
+        verify(userRepository).save(any(User.class));
     }
 
     @Test
-    @DisplayName("Public registration rejects MANAGER and MAINTENANCE_STAFF roles with HTTP 400")
+    @DisplayName("Public registration rejects ADMIN, MANAGER, and MAINTENANCE_STAFF roles with HTTP 400")
     void testPublicRegistrationRejectsManagerAndMaintenanceStaff() {
+        assertThrows(IllegalArgumentException.class, () ->
+                authService.register("Admin User", "admin@test.com", "SecretPass1!", null, Role.ADMIN));
         assertThrows(IllegalArgumentException.class, () ->
                 authService.register("Staff User", "manager@test.com", "SecretPass1!", null, Role.MANAGER));
         assertThrows(IllegalArgumentException.class, () ->
@@ -128,22 +139,21 @@ class SecurityRoleAndAuthorizationTest {
     }
 
     @Test
-    @DisplayName("Google OAuth registration defaults to TENANT even if client sends requestedRole=OWNER")
-    void testGoogleRegistrationDefaultsToTenantEvenIfOwnerRequested() {
+    @DisplayName("Google OAuth registration supports OWNER when requested, while still blocking ADMIN/staff")
+    void testGoogleRegistrationSupportsOwnerAndBlocksAdmin() {
         when(googleAuthService.verifyToken("valid-id-token"))
                 .thenReturn(new GoogleUserInfo("google-id-123", "google@test.com", "Google User", true));
         when(userRepository.findByGoogleId("google-id-123")).thenReturn(Optional.empty());
         when(userRepository.findByEmailIgnoreCase("google@test.com")).thenReturn(Optional.empty());
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        // Client attempts privilege escalation via requestedRole = Role.OWNER
-        User registered = authService.googleLoginOrRegister("valid-id-token", Role.OWNER);
+        User registeredOwner = authService.googleLoginOrRegister("valid-id-token", Role.OWNER);
+        assertEquals(Role.OWNER, registeredOwner.getRole());
+        assertTrue(registeredOwner.getRoles().contains(Role.OWNER));
 
-        // Security check: Must strictly be registered as TENANT
-        assertEquals(Role.TENANT, registered.getRole());
-        assertEquals(1, registered.getRoles().size());
-        assertTrue(registered.getRoles().contains(Role.TENANT));
-        assertFalse(registered.getRoles().contains(Role.OWNER));
+        User registeredAdminAttempt = authService.googleLoginOrRegister("valid-id-token", Role.ADMIN);
+        assertEquals(Role.TENANT, registeredAdminAttempt.getRole());
+        assertFalse(registeredAdminAttempt.getRoles().contains(Role.ADMIN));
     }
 
     // ──────────────────────────────────────────────────────────────────

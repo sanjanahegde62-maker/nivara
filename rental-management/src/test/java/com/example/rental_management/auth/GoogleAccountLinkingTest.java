@@ -151,7 +151,7 @@ class GoogleAccountLinkingTest {
             return u;
         });
 
-        User created = authService.googleLoginOrRegister("new-token", Role.OWNER);
+        User created = authService.googleLoginOrRegister("new-token", Role.ADMIN);
 
         assertEquals(99L, created.getId());
         assertEquals(Role.TENANT, created.getRole());

@@ -199,8 +199,7 @@ class AuthServiceEmailAndResetTest {
         assertThat(user.getEmail()).isEqualTo("alex@example.com");
         assertThat(user.getGoogleId()).isEqualTo("g-12345");
         assertThat(user.getName()).isEqualTo("Alex Smith");
-        // Per Nivara Security Requirements, all new Google OAuth registrations default strictly to TENANT
-        assertThat(user.getRole()).isEqualTo(Role.TENANT);
+        assertThat(user.getRole()).isEqualTo(Role.OWNER);
         assertThat(user.getPasswordHash()).isNull();
         assertThat(user.getAuthProvider()).isEqualTo("GOOGLE");
         assertThat(user.isEmailVerified()).isTrue();
