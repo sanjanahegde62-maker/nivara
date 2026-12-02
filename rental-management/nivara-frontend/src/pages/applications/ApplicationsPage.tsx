@@ -1,6 +1,8 @@
 
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { applicationService } from '../../services/applicationService';
+import { leaseService } from '../../services/leaseService';
 import type { ApplicationResponse } from '../../types/api';
 import { useAuth } from '../../context/AuthContext';
 import LoadingSpinner from '../../components/ui/LoadingSpinner';
@@ -110,17 +112,32 @@ export default function ApplicationsPage() {
 
   // Lease creation modal
   const [leaseApp, setLeaseApp] = useState<ApplicationResponse | null>(null);
+  const [activeLeaseUnitIds, setActiveLeaseUnitIds] = useState<Set<number>>(new Set());
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
 
   function load() {
     setLoading(true);
     setError('');
-    const promise =
+    const appsPromise =
       user?.role === 'TENANT'
         ? applicationService.myApplications()
         : applicationService.propertyApplications();
-    promise
-      .then(setApplications)
+    const leasesPromise =
+      user?.role === 'OWNER' || user?.role === 'MANAGER'
+        ? leaseService.list().catch(() => [])
+        : Promise.resolve([]);
+
+    Promise.all([appsPromise, leasesPromise])
+      .then(([apps, leases]) => {
+        setApplications(apps);
+        setActiveLeaseUnitIds(
+          new Set(
+            leases
+              .filter((l) => l.status.toUpperCase() === 'ACTIVE')
+              .map((l) => l.unitId)
+          )
+        );
+      })
       .catch(() => setError('Failed to load applications.'))
       .finally(() => setLoading(false));
   }
@@ -247,12 +264,21 @@ export default function ApplicationsPage() {
                           </>
                         )}
                         {app.status === 'APPROVED' && (
-                          <button
-                            onClick={() => setLeaseApp(app)}
-                            className="flex h-8 items-center gap-1 bg-[#f5f0e5] px-2.5 text-xs font-semibold text-[#866e43] transition-colors hover:bg-[#ece4d3]"
-                          >
-                            <FileText size={13} /> Create lease
-                          </button>
+                          activeLeaseUnitIds.has(app.unitId) ? (
+                            <Link
+                              to="/leases"
+                              className="flex h-8 items-center gap-1 bg-[#edf2e9] px-2.5 text-xs font-semibold text-[#526b4d] transition-colors hover:bg-[#dfe8d8]"
+                            >
+                              <CheckCircle size={13} /> Lease active
+                            </Link>
+                          ) : (
+                            <button
+                              onClick={() => setLeaseApp(app)}
+                              className="flex h-8 items-center gap-1 bg-[#f5f0e5] px-2.5 text-xs font-semibold text-[#866e43] transition-colors hover:bg-[#ece4d3]"
+                            >
+                              <FileText size={13} /> Create lease
+                            </button>
+                          )
                         )}
                       </div>
                     </td>
