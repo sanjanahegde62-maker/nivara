@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -82,6 +82,7 @@ export default function RegisterPage() {
     register: registerStaff,
     handleSubmit: handleStaffSubmit,
     watch: watchStaff,
+    setValue: setStaffValue,
     formState: { errors: staffErrors, isSubmitting: isStaffSubmitting },
   } = useForm<StaffInviteFormData>({
     resolver: zodResolver(staffInviteSchema),
@@ -90,6 +91,7 @@ export default function RegisterPage() {
   const [foundInvitePopup, setFoundInvitePopup] = useState<{
     role: string;
     propertyName: string;
+    inviteCode?: string;
   } | null>(null);
   const [lookingUpInvite, setLookingUpInvite] = useState(false);
 
@@ -100,9 +102,13 @@ export default function RegisterPage() {
     try {
       const res = await authService.lookupStaffInvitation(target);
       if (res.found) {
+        if (res.inviteCode) {
+          setStaffValue('inviteCode', res.inviteCode, { shouldValidate: true });
+        }
         setFoundInvitePopup({
           role: res.role ?? 'STAFF',
           propertyName: res.propertyName ?? 'Assigned Property',
+          inviteCode: res.inviteCode,
         });
       } else {
         setFoundInvitePopup(null);
@@ -113,6 +119,19 @@ export default function RegisterPage() {
       setLookingUpInvite(false);
     }
   }
+
+  useEffect(() => {
+    if (activeTab !== 'staff') return;
+    const trimmed = staffEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setFoundInvitePopup(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      void handleLookupInvite(trimmed);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [activeTab, staffEmail]);
 
   async function handleGoogleSuccess(idToken: string) {
     setServerError('');
@@ -376,7 +395,13 @@ export default function RegisterPage() {
               </div>
               <p className="mt-1 text-[11px] text-[#465b41]">
                 Role: <strong>{foundInvitePopup.role.replace('_', ' ')}</strong> &middot; Property:{' '}
-                <strong>{foundInvitePopup.propertyName}</strong>. Enter the invite code and passcode from your owner below.
+                <strong>{foundInvitePopup.propertyName}</strong>
+                {foundInvitePopup.inviteCode ? (
+                  <>
+                    {' '}&middot; Code: <strong className="font-mono">{foundInvitePopup.inviteCode}</strong>
+                  </>
+                ) : null}
+                . Your invite code has been filled below&mdash;set your protection passcode and complete your profile.
               </p>
             </div>
           )}

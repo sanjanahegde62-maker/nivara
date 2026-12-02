@@ -398,6 +398,7 @@ public class StaffInvitationService {
         StaffInvitation inv = opt.get();
         java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
         result.put("found", true);
+        result.put("inviteCode", inv.getInviteCode());
         result.put("role", inv.getRole().name());
         result.put("propertyName", inv.getProperty() != null ? inv.getProperty().getName() : "All Properties");
         return result;
