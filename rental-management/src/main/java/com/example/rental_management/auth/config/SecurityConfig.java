@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -69,8 +70,28 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/auth/register", "/auth/login").permitAll()
+                        .requestMatchers(
+                                "/auth/register",
+                                "/auth/login",
+                                "/auth/google",
+                                "/auth/verify-email",
+                                "/auth/resend-verification",
+                                "/auth/forgot-password",
+                                "/auth/reset-password",
+                                "/auth/dev/email-preview",
+                                "/auth/onboarding-status",
+                                "/auth/first-owner-setup",
+                                "/auth/first-owner-setup/google",
+                                "/auth/owner-onboarding",
+                                "/admin/bootstrap",
+                                "/invitations/accept",
+                                "/invitations/accept-by-code",
+                                "/invitations/lookup"
+                        ).permitAll()
                         .requestMatchers("/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/units/available").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/properties/images/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/webhooks/razorpay").permitAll()
                         .anyRequest().authenticated()
                 )
                 // Return 401 (not 403) for unauthenticated requests to protected endpoints

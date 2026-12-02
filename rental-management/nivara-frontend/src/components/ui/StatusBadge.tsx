@@ -47,10 +47,24 @@ export function statusForApplication(status: string): BadgeVariant {
 }
 
 export function statusForCharge(status: string): BadgeVariant {
-  switch (status) {
+  switch (status?.toUpperCase()) {
     case 'PAID': return 'success';
     case 'OVERDUE': return 'error';
+    case 'PARTIALLY_PAID': return 'warn';
+    case 'DUE': return 'warn';
+    case 'UPCOMING': return 'info';
     default: return 'warn';
+  }
+}
+
+export function formatChargeStatusLabel(status: string): string {
+  switch (status?.toUpperCase()) {
+    case 'PARTIALLY_PAID': return 'Partially paid';
+    case 'UPCOMING': return 'Upcoming';
+    case 'DUE': return 'Due';
+    case 'PAID': return 'Paid';
+    case 'OVERDUE': return 'Overdue';
+    default: return status;
   }
 }
 

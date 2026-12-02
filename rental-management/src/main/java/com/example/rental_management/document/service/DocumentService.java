@@ -83,7 +83,7 @@ public class DocumentService {
                     .findByPropertyIdAndManagerId(
                             lease.getUnit().getProperty().getId(), userId)
                     .isPresent();
-            case MAINTENANCE_STAFF -> false;
+            case ADMIN, MAINTENANCE_STAFF -> false;
         };
 
         if (!allowed) {

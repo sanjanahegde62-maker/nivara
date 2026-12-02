@@ -2,14 +2,21 @@ package com.example.rental_management.billing.repository;
 
 import com.example.rental_management.billing.entity.ChargeStatus;
 import com.example.rental_management.billing.entity.RentCharge;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 public interface RentChargeRepository extends JpaRepository<RentCharge, Long> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT rc FROM RentCharge rc WHERE rc.id = :id")
+    Optional<RentCharge> findByIdForUpdate(@Param("id") Long id);
 
     /** All charges for a lease, newest first. */
     List<RentCharge> findByLeaseIdOrderByBillingPeriodDesc(Long leaseId);
@@ -74,4 +81,57 @@ public interface RentChargeRepository extends JpaRepository<RentCharge, Long> {
     List<RentCharge> findByLeaseIdAndManager(
             @Param("leaseId") Long leaseId,
             @Param("managerId") Long managerId);
+
+    @Query("""
+        SELECT rc
+        FROM RentCharge rc
+        JOIN FETCH rc.lease l
+        JOIN FETCH l.unit u
+        JOIN FETCH u.property p
+        JOIN FETCH l.tenant t
+        WHERE p.owner.id = :ownerId
+          AND rc.status <> com.example.rental_management.billing.entity.ChargeStatus.PAID
+        ORDER BY rc.dueDate ASC, rc.id DESC
+    """)
+    List<RentCharge> findOutstandingByOwner(@Param("ownerId") Long ownerId);
+
+    @Query("""
+        SELECT rc
+        FROM RentCharge rc
+        JOIN FETCH rc.lease l
+        JOIN FETCH l.unit u
+        JOIN FETCH u.property p
+        JOIN FETCH l.tenant t
+        JOIN PropertyManager pm ON pm.property = p
+        WHERE pm.id.managerId = :managerId
+          AND rc.status <> com.example.rental_management.billing.entity.ChargeStatus.PAID
+        ORDER BY rc.dueDate ASC, rc.id DESC
+    """)
+    List<RentCharge> findOutstandingByManager(@Param("managerId") Long managerId);
+
+    @Query("""
+        SELECT rc
+        FROM RentCharge rc
+        JOIN FETCH rc.lease l
+        JOIN FETCH l.unit u
+        JOIN FETCH u.property p
+        JOIN FETCH l.tenant t
+        WHERE l.tenant.id = :tenantId
+          AND rc.status <> com.example.rental_management.billing.entity.ChargeStatus.PAID
+        ORDER BY rc.dueDate ASC, rc.id DESC
+    """)
+    List<RentCharge> findOutstandingByTenant(@Param("tenantId") Long tenantId);
+
+    @Query("""
+        SELECT rc
+        FROM RentCharge rc
+        JOIN FETCH rc.lease l
+        JOIN FETCH l.unit u
+        JOIN FETCH u.property p
+        JOIN FETCH l.tenant t
+        WHERE rc.status <> com.example.rental_management.billing.entity.ChargeStatus.PAID
+          AND UPPER(l.status) = 'ACTIVE'
+        ORDER BY rc.dueDate ASC
+    """)
+    List<RentCharge> findUnpaidChargesForActiveLeases();
 }

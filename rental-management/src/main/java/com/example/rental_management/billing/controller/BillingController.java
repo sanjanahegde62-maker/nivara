@@ -48,6 +48,14 @@ public class BillingController {
     }
 
     /**
+     * Idempotently ensure the current month's rent charge exists so a tenant can pay anytime within the month.
+     */
+    @PostMapping("/leases/{leaseId}/charges/ensure-current")
+    public ResponseEntity<RentChargeResponse> ensureCurrentCharge(@PathVariable Long leaseId) {
+        return ResponseEntity.ok(billingService.ensureCurrentMonthCharge(leaseId));
+    }
+
+    /**
      * Get all charges for a lease with the calculated balance summary.
      * TENANT sees only their own lease; OWNER/MANAGER see their respective leases.
      */
@@ -85,6 +93,21 @@ public class BillingController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    @GetMapping("/billing/overview")
+    public ResponseEntity<BillingOverviewResponse> getBillingOverview() {
+        return ResponseEntity.ok(billingService.getBillingOverview());
+    }
+
+    @GetMapping("/leases/{leaseId}/payments")
+    public ResponseEntity<List<PaymentHistoryItemResponse>> getPaymentsForLease(@PathVariable Long leaseId) {
+        return ResponseEntity.ok(billingService.getPaymentsForLease(leaseId));
+    }
+
+    @GetMapping("/payments/my")
+    public ResponseEntity<List<PaymentHistoryItemResponse>> getMyPayments() {
+        return ResponseEntity.ok(billingService.getMyPayments());
+    }
+
     /**
      * Get a single payment by ID.
      * Caller must have read access to the associated lease.
@@ -92,5 +115,10 @@ public class BillingController {
     @GetMapping("/payments/{paymentId}")
     public ResponseEntity<PaymentResponse> getPayment(@PathVariable Long paymentId) {
         return ResponseEntity.ok(billingService.getPayment(paymentId));
+    }
+
+    @PostMapping("/payments/{paymentId}/refund")
+    public ResponseEntity<PaymentResponse> refundPayment(@PathVariable Long paymentId) {
+        return ResponseEntity.ok(billingService.refundPayment(paymentId));
     }
 }

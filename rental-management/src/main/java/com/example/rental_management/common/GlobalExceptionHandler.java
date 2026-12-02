@@ -6,6 +6,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -22,11 +24,9 @@ import java.util.stream.Collectors;
  * prevents Spring Boot's default error page from exposing stack traces,
  * SQL messages, or internal implementation details.
  *
- * <p>The billing-domain {@code BillingExceptionHandler} remains active and
- * handles billing-specific exceptions (BillingAccessDeniedException,
- * ResourceNotFoundException, DuplicateChargeException, InvalidPaymentException)
- * as well as the generic IllegalArgumentException and IllegalStateException.
- * This handler covers everything not handled there.
+ * <p>The billing-domain {@code BillingExceptionHandler} handles billing-specific
+ * exceptions. Generic domain argument errors are handled here so one domain's
+ * response mapping cannot mask errors from another domain.
  *
  * <p>Rules:
  * <ul>
@@ -67,6 +67,17 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.BAD_REQUEST, detail.isEmpty() ? "Constraint violation" : detail);
     }
 
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, Object>> handleUnreadableRequest(HttpMessageNotReadableException ex) {
+        return error(HttpStatus.BAD_REQUEST, "Request body is malformed or contains an invalid value");
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<Map<String, Object>> handleDataConflict(DataIntegrityViolationException ex) {
+        return error(HttpStatus.CONFLICT,
+                "The account could not be created because an account with this email already exists or the account data conflicts");
+    }
+
     // ── Security exceptions ────────────────────────────────────────────────────
 
     /**
@@ -99,6 +110,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleIllegalArgument(IllegalArgumentException ex) {
         return error(HttpStatus.BAD_REQUEST, ex.getMessage() != null ? ex.getMessage() : "Bad request");
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<Map<String, Object>> handleIllegalState(IllegalStateException ex) {
+        return error(HttpStatus.CONFLICT, ex.getMessage() != null ? ex.getMessage() : "Operation cannot be completed in current state");
     }
 
     /**

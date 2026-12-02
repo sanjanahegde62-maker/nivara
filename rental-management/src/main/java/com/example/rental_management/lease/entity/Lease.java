@@ -48,6 +48,9 @@ public class Lease {
     @Column(nullable = false)
     private BigDecimal monthlyRent;
 
+    @Column(name = "rent_due_day")
+    private Integer rentDueDay;
+
     @Column(nullable = false)
     private String status;
 

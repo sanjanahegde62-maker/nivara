@@ -92,6 +92,7 @@ class ApplicationWorkflowTest {
     void owner_canReviewApplication() {
         Lease lease = activeLease();
         Long ownerId = lease.getUnit().getProperty().getOwner().getId();
+        authenticate(ownerId, "OWNER");
         Unit unit = lease.getUnit();
 
         // We need an AVAILABLE unit with a PENDING application.
@@ -148,6 +149,7 @@ class ApplicationWorkflowTest {
         Lease lease = activeLease();
         Long realOwnerId = lease.getUnit().getProperty().getOwner().getId();
         Long unrelatedOwnerId = realOwnerId + 9999L;
+        authenticate(unrelatedOwnerId, "OWNER");
 
         // Create a pending application on the real owner's unit
         Unit unit = lease.getUnit();
@@ -188,6 +190,7 @@ class ApplicationWorkflowTest {
     void invalidDecision_isRejected() {
         Lease lease = activeLease();
         Long ownerId = lease.getUnit().getProperty().getOwner().getId();
+        authenticate(ownerId, "OWNER");
         Unit unit = lease.getUnit();
 
         User tenant = lease.getTenant();
@@ -222,6 +225,7 @@ class ApplicationWorkflowTest {
     void alreadyReviewedApplication_cannotBeReviewedAgain() {
         Lease lease = activeLease();
         Long ownerId = lease.getUnit().getProperty().getOwner().getId();
+        authenticate(ownerId, "OWNER");
         Unit unit = lease.getUnit();
 
         User tenant = lease.getTenant();
@@ -257,6 +261,7 @@ class ApplicationWorkflowTest {
     void tenant_canViewOwnApplications() {
         Lease lease = activeLease();
         Long tenantId = lease.getTenant().getId();
+        authenticate(tenantId, "TENANT");
 
         List<ApplicationResponse> apps = applicationService.getMyApplications(tenantId);
         assertThat(apps).isNotNull();
@@ -273,6 +278,7 @@ class ApplicationWorkflowTest {
     void applicationResponse_doesNotExposePasswordHash() {
         Lease lease = activeLease();
         Long tenantId = lease.getTenant().getId();
+        authenticate(tenantId, "TENANT");
 
         List<ApplicationResponse> apps = applicationService.getMyApplications(tenantId);
         if (apps.isEmpty()) return;
@@ -307,6 +313,7 @@ class ApplicationWorkflowTest {
     void nonexistentApplication_throwsException() {
         Lease lease = activeLease();
         Long ownerId = lease.getUnit().getProperty().getOwner().getId();
+        authenticate(ownerId, "OWNER");
 
         assertThatThrownBy(() ->
                 applicationService.reviewApplication(999999L, ownerId, "APPROVED"))

@@ -37,19 +37,40 @@ public class BillingExceptionHandler {
 
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<Map<String, Object>> handleIllegalState(IllegalStateException ex) {
-        if ("rent charges can only be created for an active lease".equals(ex.getMessage())) {
-            return error(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+        String msg = ex.getMessage();
+        if (msg == null) {
+            return error(HttpStatus.UNPROCESSABLE_ENTITY, "The billing operation could not be completed.");
         }
+        // Known billing domain message — pass through as 422
+        if ("rent charges can only be created for an active lease".equals(msg)) {
+            return error(HttpStatus.UNPROCESSABLE_ENTITY, msg);
+        }
+        // Known safe domain messages from application, lease, and maintenance services
+        // — pass through as 409 Conflict so the frontend can display them.
+        if (msg.contains("not available for application") ||
+                msg.contains("already applied for this unit") ||
+                msg.contains("already been reviewed") ||
+                msg.contains("lease can be only created") ||
+                msg.contains("lease already exists for this application") ||
+                msg.contains("unit already has an active lease") ||
+                msg.contains("only owner or manager can assign") ||
+                msg.contains("can only assign a request that is currently OPEN") ||
+                msg.contains("invalid status transition") ||
+                msg.contains("only maintenance staff can update this status") ||
+                msg.contains("only owner or manager can close") ||
+                msg.contains("tenant does not have an active lease for this unit") ||
+                msg.contains("Initial owner setup is already complete") ||
+                msg.contains("Onboarding application") ||
+                msg.contains("Google OAuth is not configured")) {
+            return error(HttpStatus.CONFLICT, msg);
+        }
+        // Unknown state exception — hide internal detail
         return error(HttpStatus.UNPROCESSABLE_ENTITY, "The billing operation could not be completed.");
     }
 
-    @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<Map<String, Object>> handleIllegalArgument(IllegalArgumentException ex) {
-        String message = ex.getMessage();
-        if ("rentChargeId is required".equals(message) || "paymentMethod is required".equals(message)) {
-            return error(HttpStatus.BAD_REQUEST, message);
-        }
-        return error(HttpStatus.BAD_REQUEST, "Invalid billing request.");
+    @ExceptionHandler(InvalidBillingRequestException.class)
+    public ResponseEntity<Map<String, Object>> handleInvalidBillingRequest(InvalidBillingRequestException ex) {
+        return error(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
     private ResponseEntity<Map<String, Object>> error(HttpStatus status, String message) {

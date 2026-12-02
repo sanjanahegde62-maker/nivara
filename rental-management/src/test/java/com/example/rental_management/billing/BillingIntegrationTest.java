@@ -121,8 +121,8 @@ class BillingIntegrationTest {
         Long tenantId = lease.getTenant().getId();
         Long ownerId  = lease.getUnit().getProperty().getOwner().getId();
 
-        // Use a billing month unlikely to conflict with today's scheduler tests
-        YearMonth month = YearMonth.of(2020, 1);
+        // Use a billing month within the active lease window
+        YearMonth month = YearMonth.from(lease.getStartDate()).plusMonths(1);
 
         // Owner creates the charge
         authenticate(ownerId, "OWNER");

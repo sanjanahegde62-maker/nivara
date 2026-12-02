@@ -13,6 +13,7 @@ import com.example.rental_management.support.TestFixtures;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -194,7 +195,7 @@ class MaintenanceWorkflowTest {
         assertThatThrownBy(() ->
                 maintenanceService.updateStatus(
                         request.getId(), "IN_PROGRESS", ownerId, Role.OWNER))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(AccessDeniedException.class)
                 .hasMessageContaining("only maintenance staff");
     }
 
@@ -247,7 +248,7 @@ class MaintenanceWorkflowTest {
         assertThatThrownBy(() ->
                 maintenanceService.updateStatus(
                         request.getId(), "CLOSED", tenantId, Role.TENANT))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(AccessDeniedException.class);
 
         // Owner can close
         MaintenanceResponse response = maintenanceService.updateStatus(

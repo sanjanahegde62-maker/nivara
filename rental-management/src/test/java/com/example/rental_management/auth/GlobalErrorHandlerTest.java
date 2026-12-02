@@ -3,6 +3,7 @@ package com.example.rental_management.auth;
 import com.example.rental_management.auth.service.JwtService;
 import com.example.rental_management.user.entity.Role;
 import com.example.rental_management.user.entity.User;
+import com.example.rental_management.user.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,6 +13,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.UUID;
 
@@ -35,14 +38,24 @@ class GlobalErrorHandlerTest {
 
     @Autowired MockMvc mockMvc;
     @Autowired JwtService jwtService;
+    @Autowired UserRepository userRepository;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    private String tokenFor(Long id, Role role) {
-        User stub = new User();
-        stub.setId(id);
-        stub.setRole(role);
-        return jwtService.generateToken(stub);
+    private String tokenFor(Long unusedId, Role role) {
+        User u = new User();
+        u.setName("ErrTest-" + role.name());
+        u.setEmail("errtest-" + UUID.randomUUID() + "@example.com");
+        u.setPasswordHash("hashed");
+        u.setRole(role);
+        u.setRoles(EnumSet.of(role));
+        u.setStatus("ACTIVE");
+        u.setEmailVerified(true);
+        LocalDateTime now = LocalDateTime.now();
+        u.setCreatedAt(now);
+        u.setUpdatedAt(now);
+        User saved = userRepository.saveAndFlush(u);
+        return jwtService.generateToken(saved);
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -65,7 +78,8 @@ class GlobalErrorHandlerTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.error").value("Bad Request"))
-                .andExpect(jsonPath("$.message").isNotEmpty())
+                .andExpect(jsonPath("$.message", org.hamcrest.Matchers.containsString("name")))
+                .andExpect(jsonPath("$.message", org.hamcrest.Matchers.containsString("email")))
                 // Must NOT contain stack trace markers
                 .andExpect(jsonPath("$.trace").doesNotExist())
                 .andExpect(jsonPath("$.exception").doesNotExist())

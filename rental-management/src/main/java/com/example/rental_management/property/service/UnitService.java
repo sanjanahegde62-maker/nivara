@@ -25,6 +25,17 @@ public class UnitService {
         this.propertyManagerRepository = propertyManagerRepository;
     }
 
+    private String canonicalStatus(String status) {
+        if (status == null || status.isBlank()) {
+            return "AVAILABLE";
+        }
+        String upper = status.trim().toUpperCase();
+        if ("VACANT".equals(upper)) {
+            return "AVAILABLE";
+        }
+        return upper;
+    }
+
     public Unit createUnit(
             Long propertyId,
             Long ownerId,
@@ -36,7 +47,7 @@ public class UnitService {
         unit.setUnitNumber(request.unitNumber());
         unit.setUnitType(request.unitType());
         unit.setMonthlyRent(request.monthlyRent());
-        unit.setStatus(request.status());
+        unit.setStatus(canonicalStatus(request.status()));
         return unitRepository.save(unit);
     }
 
@@ -64,23 +75,23 @@ public class UnitService {
     public List<Unit> getUnitsForProperty(Long propertyId) {
         return unitRepository.findByPropertyId(propertyId);
     }
+
     public Unit updateUnit(
             Long unitId,
             Long ownerId,
-            UnitRequest request){
-        Unit unit=unitRepository.findById(unitId)
-                .orElseThrow(()->new RuntimeException("unit not found"));
-        propertyRepository.findByIdAndOwnerId(unit.getProperty().getId(),ownerId).orElseThrow(()-> new RuntimeException("property not found"));
+            UnitRequest request) {
+        Unit unit = unitRepository.findById(unitId)
+                .orElseThrow(() -> new RuntimeException("unit not found"));
+        propertyRepository.findByIdAndOwnerId(unit.getProperty().getId(), ownerId)
+                .orElseThrow(() -> new RuntimeException("property not found"));
         unit.setUnitNumber(request.unitNumber());
         unit.setUnitType(request.unitType());
         unit.setMonthlyRent(request.monthlyRent());
-        unit.setStatus(request.status());
+        unit.setStatus(canonicalStatus(request.status()));
         return unitRepository.save(unit);
-
     }
+
     public void deleteUnit(Long unitId, Long ownerId) {
-
-
         Unit unit = unitRepository.findById(unitId)
                 .orElseThrow(() -> new RuntimeException("unit not found"));
 
@@ -91,6 +102,4 @@ public class UnitService {
 
         unitRepository.delete(unit);
     }
-
-
 }

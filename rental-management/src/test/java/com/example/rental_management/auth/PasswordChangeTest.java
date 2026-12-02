@@ -70,7 +70,7 @@ class PasswordChangeTest {
 
     @Test
     void changePassword_withoutJwt_returns401() throws Exception {
-        Map<String, Object> body = Map.of("newPassword", "NewSecurePass1!");
+        Map<String, Object> body = Map.of("currentPassword", "OriginalPass1!", "newPassword", "NewSecurePass1!");
         mockMvc.perform(post("/auth/change-password")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
@@ -86,7 +86,7 @@ class PasswordChangeTest {
         User owner = createUser("owner", Role.OWNER);
         String token = tokenFor(owner);
 
-        Map<String, Object> body = Map.of("newPassword", "ChangedPass1!");
+        Map<String, Object> body = Map.of("currentPassword", "OriginalPass1!", "newPassword", "ChangedPass1!");
         mockMvc.perform(post("/auth/change-password")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -104,7 +104,7 @@ class PasswordChangeTest {
         String token = tokenFor(tenant);
         String newPassword = "HashedPass9#";
 
-        Map<String, Object> body = Map.of("newPassword", newPassword);
+        Map<String, Object> body = Map.of("currentPassword", "OriginalPass1!", "newPassword", newPassword);
         mockMvc.perform(post("/auth/change-password")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -136,7 +136,7 @@ class PasswordChangeTest {
         String tokenForA = tokenFor(userA);
 
         String newPassword = "AttackerNewPass1!";
-        Map<String, Object> body = Map.of("newPassword", newPassword);
+        Map<String, Object> body = Map.of("currentPassword", "OriginalPass1!", "newPassword", newPassword);
 
         // userA authenticates and calls change-password
         mockMvc.perform(post("/auth/change-password")
@@ -164,7 +164,7 @@ class PasswordChangeTest {
         User user = createUser("blank", Role.TENANT);
         String token = tokenFor(user);
 
-        Map<String, Object> body = Map.of("newPassword", "");
+        Map<String, Object> body = Map.of("currentPassword", "OriginalPass1!", "newPassword", "");
         mockMvc.perform(post("/auth/change-password")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -183,7 +183,7 @@ class PasswordChangeTest {
         User user = createUser("short", Role.TENANT);
         String token = tokenFor(user);
 
-        Map<String, Object> body = Map.of("newPassword", "abc");
+        Map<String, Object> body = Map.of("currentPassword", "OriginalPass1!", "newPassword", "abc");
         mockMvc.perform(post("/auth/change-password")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)

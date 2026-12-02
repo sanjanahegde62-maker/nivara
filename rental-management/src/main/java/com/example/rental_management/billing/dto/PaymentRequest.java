@@ -9,5 +9,10 @@ public record PaymentRequest(
         Long rentChargeId,
         BigDecimal amount,
         String paymentMethod,
-        String reference
-) {}
+        String reference,
+        String idempotencyKey
+) {
+    public PaymentRequest(Long rentChargeId, BigDecimal amount, String paymentMethod, String reference) {
+        this(rentChargeId, amount, paymentMethod, reference, null);
+    }
+}

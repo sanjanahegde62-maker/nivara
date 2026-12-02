@@ -26,6 +26,30 @@ public class Property {
     @Column(nullable = false)
     private String propertyType;
     private String description;
+
+    @Column(name = "is_published", nullable = false)
+    private boolean published = true;
+
+    @Column(name = "latitude")
+    private Double latitude;
+
+    @Column(name = "longitude")
+    private Double longitude;
+
+    @Column(name = "map_file_name")
+    private String mapFileName;
+
+    @Column(name = "map_original_file_name")
+    private String mapOriginalFileName;
+
+    @Column(name = "map_content_type")
+    private String mapContentType;
+
+    @Column(name = "map_file_size")
+    private Long mapFileSize;
+
+    @Column(name = "map_uploaded_at")
+    private LocalDateTime mapUploadedAt;
     @Column(nullable = false,updatable = false)
     private LocalDateTime createdAt;
     @Column(nullable = false)

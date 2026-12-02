@@ -1,0 +1,39 @@
+﻿# Environment files and secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# IDE and editor files
+.idea/
+.vscode/
+*.iml
+
+# Java / Maven build output
+**/target/
+
+# Frontend dependencies and build output
+**/node_modules/
+**/dist/
+
+# Runtime logs and crash dumps
+*.log
+hs_err_pid*.log
+replay_pid*.log
+build-error.txt
+latest-error.txt
+
+# Local uploaded files
+**/uploads/
+
+# Local application configuration
+**/application-local.properties
+**/application-local.yml
+**/*-secrets.properties
+**/*-secrets.yml
+
+# Operating system files
+.DS_Store
+Thumbs.db

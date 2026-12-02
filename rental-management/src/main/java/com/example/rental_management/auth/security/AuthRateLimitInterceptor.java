@@ -24,7 +24,15 @@ public class AuthRateLimitInterceptor implements HandlerInterceptor {
             identity = request.getRemoteAddr();
         } else if ("/auth/change-password".equals(path)) {
             limit = 5;
-            identity = request.getRemoteAddr() + ":" + request.getUserPrincipal().getName();
+            String principalName = request.getUserPrincipal() != null ? request.getUserPrincipal().getName() : "anon";
+            identity = request.getRemoteAddr() + ":" + principalName;
+        } else if ("/invitations/lookup".equals(path)
+                || "/invitations/accept".equals(path)
+                || "/invitations/accept-by-code".equals(path)
+                || "/auth/owner-onboarding".equals(path)
+                || "/admin/bootstrap".equals(path)) {
+            limit = 10;
+            identity = request.getRemoteAddr();
         } else {
             return true;
         }

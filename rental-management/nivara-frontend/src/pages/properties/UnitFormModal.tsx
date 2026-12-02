@@ -4,7 +4,16 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { unitService } from '../../services/propertyService';
 import type { UnitResponse } from '../../types/api';
-import { X } from 'lucide-react';
+import { DoorOpen, CheckCircle, Wrench, Home, Check } from 'lucide-react';
+import SaveToggle, { type ButtonStatus } from '../../components/ui/SaveToggle';
+import AppDropdown from '../../components/ui/AppDropdown';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '../../components/ui/Dialog';
 
 const schema = z.object({
   unitNumber: z.string().min(1, 'Unit number is required'),
@@ -22,46 +31,84 @@ interface Props {
 }
 
 const UNIT_TYPES = ['1BHK', '2BHK', '3BHK', 'STUDIO', 'PENTHOUSE', 'COMMERCIAL'];
-const STATUSES = ['VACANT', 'OCCUPIED', 'MAINTENANCE'];
 
 export default function UnitFormModal({ propertyId, existing, onClose, onSaved }: Props) {
   const [serverError, setServerError] = useState('');
+  const [saveSuccess, setSaveSuccess] = useState('');
+  const [hasSavedUpdate, setHasSavedUpdate] = useState(false);
+  const [status, setStatus] = useState<ButtonStatus>('idle');
+
+  const initialStatus = existing?.status
+    ? (existing.status.toUpperCase() === 'VACANT' ? 'AVAILABLE' : existing.status.toUpperCase())
+    : 'AVAILABLE';
 
   const {
+    setValue,
+    watch,
     register,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    reset,
+    formState: { errors, isDirty },
   } = useForm<FormData>({
     resolver: zodResolver(schema),
     defaultValues: existing
-      ? { unitNumber: existing.unitNumber, unitType: existing.unitType, monthlyRent: existing.monthlyRent, status: existing.status }
-      : { status: 'VACANT' },
+      ? { unitNumber: existing.unitNumber, unitType: existing.unitType, monthlyRent: existing.monthlyRent, status: initialStatus }
+      : { status: 'AVAILABLE' },
   });
+
+  const selectedUnitType = watch('unitType');
+  const selectedStatus = watch('status');
+  const effectiveStatus = isDirty && status === 'saved' ? 'idle' : status;
+
+  function handleDismiss() {
+    if (hasSavedUpdate) {
+      onSaved();
+    } else {
+      onClose();
+    }
+  }
 
   async function onSubmit(data: FormData) {
     setServerError('');
+    setSaveSuccess('');
+    setStatus('loading');
     try {
+      const payload = {
+        ...data,
+        status: data.status.toUpperCase() === 'VACANT' ? 'AVAILABLE' : data.status.toUpperCase(),
+      };
       if (existing) {
-        await unitService.update(propertyId, existing.id, data);
+        await unitService.update(propertyId, existing.id, payload);
+        reset(data);
+        setHasSavedUpdate(true);
+        setSaveSuccess('Your unit details have been saved.');
+        setStatus('success');
       } else {
-        await unitService.create(propertyId, data);
+        await unitService.create(propertyId, payload);
+        setStatus('success');
+        setTimeout(() => {
+          setStatus('saved');
+          setTimeout(() => {
+            onSaved();
+          }, 600);
+        }, 800);
       }
-      onSaved();
     } catch (err: unknown) {
+      setStatus('idle');
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message ?? 'Save failed.';
       setServerError(msg);
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-warm-900/30 backdrop-blur-sm p-4">
-      <div className="card w-full max-w-md p-6 shadow-soft">
-        <div className="mb-5 flex items-center justify-between">
-          <h2 className="font-display text-xl font-semibold text-warm-900">
+    <Dialog open onOpenChange={(open) => { if (!open) handleDismiss(); }}>
+      <DialogContent className="max-w-md p-5 sm:p-6">
+        <DialogHeader className="mb-5 pr-8">
+          <DialogTitle>
             {existing ? 'Edit unit' : 'Add unit'}
-          </h2>
-          <button onClick={onClose} className="btn-ghost p-1.5"><X size={18} /></button>
-        </div>
+          </DialogTitle>
+        </DialogHeader>
+        <DialogClose onClick={handleDismiss} />
 
         {serverError && (
           <div className="mb-4 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -76,12 +123,21 @@ export default function UnitFormModal({ propertyId, existing, onClose, onSaved }
             {errors.unitNumber && <p className="mt-1.5 text-xs text-red-600">{errors.unitNumber.message}</p>}
           </div>
           <div>
-            <label className="label">Unit type</label>
-            <select className="input-field" {...register('unitType')}>
-              <option value="">Select type…</option>
-              {UNIT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-            </select>
-            {errors.unitType && <p className="mt-1.5 text-xs text-red-600">{errors.unitType.message}</p>}
+            <AppDropdown<string>
+              label="Unit type"
+              placeholder="Select type…"
+              value={selectedUnitType || null}
+              options={UNIT_TYPES.map((t) => ({
+                value: t,
+                label: t,
+                icon: DoorOpen,
+              }))}
+              onChange={(val) => {
+                setValue('unitType', val, { shouldValidate: true, shouldDirty: true });
+                setStatus('idle');
+              }}
+              error={errors.unitType?.message}
+            />
           </div>
           <div>
             <label className="label">Monthly rent (₹)</label>
@@ -89,19 +145,47 @@ export default function UnitFormModal({ propertyId, existing, onClose, onSaved }
             {errors.monthlyRent && <p className="mt-1.5 text-xs text-red-600">{errors.monthlyRent.message}</p>}
           </div>
           <div>
-            <label className="label">Status</label>
-            <select className="input-field" {...register('status')}>
-              {STATUSES.map((s) => <option key={s} value={s}>{s.charAt(0) + s.slice(1).toLowerCase()}</option>)}
-            </select>
+            <AppDropdown<string>
+              label="Status"
+              value={selectedStatus || 'AVAILABLE'}
+              options={[
+                { value: 'AVAILABLE', label: 'Available', icon: CheckCircle, description: 'Ready for lease' },
+                { value: 'OCCUPIED', label: 'Occupied', icon: Home, description: 'Currently rented out' },
+                { value: 'MAINTENANCE', label: 'Maintenance', icon: Wrench, description: 'Under repair or inspection' },
+              ]}
+              onChange={(val) => {
+                setValue('status', val, { shouldValidate: true, shouldDirty: true });
+                setStatus('idle');
+              }}
+            />
           </div>
-          <div className="flex justify-end gap-3 pt-2">
-            <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
-            <button type="submit" disabled={isSubmitting} className="btn-primary">
-              {isSubmitting ? 'Saving…' : existing ? 'Save changes' : 'Add unit'}
+          {saveSuccess && (
+            <p role="status" className="flex items-center gap-2 border border-[#d5e0d0] bg-[#f1f5ee] px-3 py-2.5 text-sm text-[#526b4b]">
+              <Check size={15} />
+              {saveSuccess}
+            </p>
+          )}
+          <div className="flex items-center gap-3 border-t border-[#eeece6] pt-4">
+            <SaveToggle
+              type="submit"
+              size="sm"
+              status={effectiveStatus}
+              onStatusChange={setStatus}
+              disabled={existing ? (!isDirty || effectiveStatus === 'loading') : effectiveStatus === 'loading'}
+              idleText={existing ? 'Save changes' : 'Save'}
+              savedText="Saved"
+            />
+            <button
+              type="button"
+              onClick={handleDismiss}
+              disabled={status === 'loading'}
+              className="min-h-10 px-3 text-sm font-medium text-[#657579] hover:text-[#172F3B] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#708268]"
+            >
+              {existing ? 'Discard' : 'Cancel'}
             </button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

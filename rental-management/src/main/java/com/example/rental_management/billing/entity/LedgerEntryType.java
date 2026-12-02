@@ -12,5 +12,7 @@ public enum LedgerEntryType {
     /** A late fee levied on an overdue charge (debit). */
     LATE_FEE,
     /** An informational notice recorded when a lease is about to expire or has expired. */
-    LEASE_EXPIRY_NOTICE
+    LEASE_EXPIRY_NOTICE,
+    /** A refund/reversal of a previously completed payment (debit restoring balance). */
+    REFUND
 }

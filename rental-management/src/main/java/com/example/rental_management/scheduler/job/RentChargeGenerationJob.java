@@ -4,8 +4,10 @@ import com.example.rental_management.billing.entity.ChargeStatus;
 import com.example.rental_management.billing.entity.LedgerEntry;
 import com.example.rental_management.billing.entity.LedgerEntryType;
 import com.example.rental_management.billing.entity.RentCharge;
+import com.example.rental_management.billing.exception.InvalidBillingRequestException;
 import com.example.rental_management.billing.repository.LedgerEntryRepository;
 import com.example.rental_management.billing.repository.RentChargeRepository;
+import com.example.rental_management.billing.service.BillingScheduleCalculator;
 import com.example.rental_management.lease.entity.Lease;
 import com.example.rental_management.lease.repository.LeaseRepository;
 import com.example.rental_management.scheduler.service.ScheduledJobService;
@@ -61,7 +63,6 @@ public class RentChargeGenerationJob {
     int doGenerate() {
         YearMonth billingMonth = YearMonth.now();
         LocalDate periodDate = billingMonth.atDay(1);
-        LocalDate dueDate = billingMonth.atDay(1);
 
         List<Lease> activeLeases = leaseRepository.findByStatus("ACTIVE");
         AtomicInteger created = new AtomicInteger(0);
@@ -73,10 +74,14 @@ public class RentChargeGenerationJob {
                 continue;
             }
             try {
+                java.math.BigDecimal chargeAmount =
+                        BillingScheduleCalculator.calculateChargeAmount(lease, billingMonth);
+                LocalDate dueDate = BillingScheduleCalculator.calculateDueDate(lease, billingMonth);
+
                 RentCharge charge = new RentCharge();
                 charge.setLease(lease);
                 charge.setBillingPeriod(periodDate);
-                charge.setAmount(lease.getMonthlyRent());
+                charge.setAmount(chargeAmount);
                 charge.setDueDate(dueDate);
                 charge.setStatus(ChargeStatus.PENDING);
                 charge = rentChargeRepository.save(charge);
@@ -90,9 +95,12 @@ public class RentChargeGenerationJob {
                 ledgerEntryRepository.save(entry);
 
                 created.incrementAndGet();
-                log.info("[{}] created charge for lease {} amount {}",
-                        JOB_NAME, lease.getId(), charge.getAmount());
+                log.info("[{}] created charge for lease {} amount {} due {}",
+                        JOB_NAME, lease.getId(), charge.getAmount(), dueDate);
 
+            } catch (InvalidBillingRequestException ex) {
+                log.debug("[{}] skipping lease {} outside billing period {}: {}",
+                        JOB_NAME, lease.getId(), billingMonth, ex.getMessage());
             } catch (DataIntegrityViolationException ex) {
                 // Race condition: another thread/process created the same charge
                 log.warn("[{}] duplicate race for lease {} period {}, skipping.",

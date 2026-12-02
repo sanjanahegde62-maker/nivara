@@ -14,24 +14,37 @@ public interface LeaseRepository extends JpaRepository<Lease, Long> {
 
     Optional<Lease> findByApplicationId(Long applicationId);
 
-    List<Lease> findByTenantId(Long tenantId);
+    @Query("""
+        SELECT DISTINCT l
+        FROM Lease l
+        JOIN FETCH l.unit u
+        JOIN FETCH u.property p
+        JOIN FETCH l.tenant t
+        WHERE t.id = :tenantId
+        ORDER BY l.startDate DESC
+    """)
+    List<Lease> findByTenantId(@Param("tenantId") Long tenantId);
 
     @Query("""
-        SELECT l
+        SELECT DISTINCT l
         FROM Lease l
-        JOIN l.unit u
-        JOIN u.property p
+        JOIN FETCH l.unit u
+        JOIN FETCH u.property p
+        JOIN FETCH l.tenant t
         WHERE p.owner.id = :ownerId
+        ORDER BY l.startDate DESC
     """)
     List<Lease> findByPropertyOwnerId(@Param("ownerId") Long ownerId);
 
     @Query("""
-        SELECT l
+        SELECT DISTINCT l
         FROM Lease l
-        JOIN l.unit u
-        JOIN u.property p
+        JOIN FETCH l.unit u
+        JOIN FETCH u.property p
+        JOIN FETCH l.tenant t
         JOIN PropertyManager pm ON pm.property = p
-        WHERE pm.manager.id = :managerId
+        WHERE pm.id.managerId = :managerId
+        ORDER BY l.startDate DESC
     """)
     List<Lease> findByManagerId(@Param("managerId") Long managerId);
 

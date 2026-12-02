@@ -1,0 +1,4 @@
+ALTER TABLE staff_invitations
+    ADD COLUMN IF NOT EXISTS invite_code VARCHAR(24) UNIQUE,
+    ADD COLUMN IF NOT EXISTS passcode_hash VARCHAR(255);
+

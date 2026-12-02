@@ -49,6 +49,36 @@ public class Payment {
     @Column(name = "reference", length = 120)
     private String reference;
 
+    @Column(name = "idempotency_key", length = 100)
+    private String idempotencyKey;
+
+    @Column(name = "is_simulated", nullable = false)
+    private boolean simulated = true;
+
+    @Column(name = "gateway_provider", length = 30)
+    private String gatewayProvider;
+
+    @Column(name = "gateway_order_id", length = 100)
+    private String gatewayOrderId;
+
+    @Column(name = "gateway_payment_id", length = 100)
+    private String gatewayPaymentId;
+
+    @Column(name = "gateway_signature", length = 255)
+    private String gatewaySignature;
+
+    @Column(name = "currency", nullable = false, length = 10)
+    private String currency = "INR";
+
+    @Column(name = "amount_paise")
+    private Long amountPaise;
+
+    @Column(name = "failure_reason", length = 255)
+    private String failureReason;
+
+    @Column(name = "refund_id", length = 100)
+    private String refundId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

@@ -3,13 +3,16 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { leaseService } from '../../services/leaseService';
 import { maintenanceService } from '../../services/maintenanceService';
-import { propertyService } from '../../services/propertyService';
-import { applicationService } from '../../services/applicationService';
-import type { LeaseResponse, MaintenanceResponse, PropertyResponse, ApplicationResponse } from '../../types/api';
+import type { LeaseResponse, MaintenanceResponse } from '../../types/api';
 import LoadingSpinner from '../../components/ui/LoadingSpinner';
 import StatusBadge, { statusForLease, statusForMaintenance } from '../../components/ui/StatusBadge';
-import { Building2, FileText, Wrench, Home, ArrowRight, TrendingUp } from 'lucide-react';
+import { FileText, Wrench, ArrowRight, TrendingUp } from 'lucide-react';
 import { format } from 'date-fns';
+import OwnerDashboard from './OwnerDashboard';
+import TenantDashboard from './TenantDashboard';
+import ManagerDashboard from './ManagerDashboard';
+import MaintenanceStaffDashboard from './MaintenanceStaffDashboard';
+import AdminDashboard from './AdminDashboard';
 
 function StatCard({
   icon,
@@ -50,26 +53,23 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [leases, setLeases] = useState<LeaseResponse[]>([]);
   const [maintenance, setMaintenance] = useState<MaintenanceResponse[]>([]);
-  const [properties, setProperties] = useState<PropertyResponse[]>([]);
-  const [applications, setApplications] = useState<ApplicationResponse[]>([]);
 
   useEffect(() => {
     if (!user) return;
     const role = user.role;
+    if (role === 'ADMIN' || role === 'OWNER' || role === 'TENANT' || role === 'MANAGER' || role === 'MAINTENANCE_STAFF') return;
 
     Promise.allSettled([
       leaseService.list().then(setLeases).catch(() => {}),
       maintenanceService.list().then(setMaintenance).catch(() => {}),
-      role === 'OWNER' || role === 'MANAGER'
-        ? propertyService.list().then(setProperties).catch(() => {})
-        : Promise.resolve(),
-      role === 'TENANT'
-        ? applicationService.myApplications().then(setApplications).catch(() => {})
-        : role === 'OWNER' || role === 'MANAGER'
-        ? applicationService.propertyApplications().then(setApplications).catch(() => {})
-        : Promise.resolve(),
     ]).finally(() => setLoading(false));
   }, [user]);
+
+  if (user?.role === 'ADMIN') return <AdminDashboard name={user.name} />;
+  if (user?.role === 'OWNER') return <OwnerDashboard name={user.name} />;
+  if (user?.role === 'TENANT') return <TenantDashboard name={user.name} />;
+  if (user?.role === 'MANAGER') return <ManagerDashboard name={user.name} />;
+  if (user?.role === 'MAINTENANCE_STAFF') return <MaintenanceStaffDashboard name={user.name} />;
 
   if (loading) return <LoadingSpinner />;
 
@@ -90,26 +90,11 @@ export default function DashboardPage() {
 
       {/* Stat cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {(user?.role === 'OWNER' || user?.role === 'MANAGER') && (
-          <StatCard
-            icon={<Building2 size={22} />}
-            label="Properties"
-            value={properties.length}
-            to="/properties"
-            accent
-          />
-        )}
         <StatCard
           icon={<FileText size={22} />}
-          label={user?.role === 'TENANT' ? 'My Leases' : 'Active Leases'}
+          label="Active Leases"
           value={leases.filter((l) => l.status === 'ACTIVE').length}
           to="/leases"
-        />
-        <StatCard
-          icon={<Home size={22} />}
-          label="Applications"
-          value={applications.filter((a) => a.status === 'PENDING').length}
-          to="/applications"
         />
         <StatCard
           icon={<Wrench size={22} />}
@@ -124,7 +109,7 @@ export default function DashboardPage() {
       <section className="mt-8">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="font-display text-lg font-semibold text-warm-900">
-            {user?.role === 'TENANT' ? 'My Leases' : 'Recent Leases'}
+            Recent Leases
           </h2>
           <Link to="/leases" className="flex items-center gap-1 text-sm font-medium text-terracotta-500 hover:text-terracotta-600">
             View all <ArrowRight size={14} />

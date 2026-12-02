@@ -3,6 +3,7 @@ package com.example.rental_management.auth;
 import com.example.rental_management.auth.service.JwtService;
 import com.example.rental_management.user.entity.Role;
 import com.example.rental_management.user.entity.User;
+import com.example.rental_management.user.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +38,7 @@ class HttpSecurityTest {
 
     @Autowired MockMvc mockMvc;
     @Autowired JwtService jwtService;
+    @Autowired UserRepository userRepository;
 
     // ObjectMapper is not a Spring bean in the full-boot MOCK context — use a plain instance
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -132,7 +134,16 @@ class HttpSecurityTest {
 
     @Test
     void protectedEndpoint_withValidJwt_isAuthenticated() throws Exception {
-        String jwt = validJwt(1L, Role.TENANT);
+        User user = new User();
+        user.setName("Security Test User");
+        user.setEmail("security-" + UUID.randomUUID() + "@example.test");
+        user.setPasswordHash("not-used-in-this-test");
+        user.setRole(Role.TENANT);
+        user.setStatus("ACTIVE");
+        user.setCreatedAt(java.time.LocalDateTime.now());
+        user.setUpdatedAt(java.time.LocalDateTime.now());
+        user = userRepository.saveAndFlush(user);
+        String jwt = validJwt(user.getId(), Role.TENANT);
         // With a valid JWT the filter passes the request to the controller.
         // The controller may return 200 or a domain error — but NOT 401.
         mockMvc.perform(get("/leases")
@@ -159,6 +170,11 @@ class HttpSecurityTest {
 
     @Test
     void multipleProtectedEndpoints_withoutJwt_allReturn401() throws Exception {
+        mockMvc.perform(get("/users/me")).andExpect(status().isUnauthorized());
+        mockMvc.perform(patch("/users/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Unauthorized\",\"phone\":null}"))
+                .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/leases/1/charges")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/reports/income")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/leases/1/document")).andExpect(status().isUnauthorized());

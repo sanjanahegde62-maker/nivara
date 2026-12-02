@@ -208,18 +208,23 @@ class PropertyDetailTest {
     }
 
     // ══════════════════════════════════════════════════════════════════════════
-    // PD7 — Manager cannot access the user directory (403)
+    // PD7 — Tenant is denied user directory (403); Manager receives scoped 200
     // ══════════════════════════════════════════════════════════════════════════
 
     @Test
-    void userDirectory_managerIsDenied() throws Exception {
+    void userDirectory_tenantIsDenied_and_managerIsScoped() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
-        User manager = saveUser(Role.MANAGER, suffix);
+        User tenant = saveUser(Role.TENANT, "ten-" + suffix);
+        User manager = saveUser(Role.MANAGER, "mgr-" + suffix);
 
-        String token = jwt(manager.getId(), Role.MANAGER);
         mockMvc.perform(get("/users?role=MANAGER")
-                        .header("Authorization", "Bearer " + token))
+                        .header("Authorization", "Bearer " + jwt(tenant.getId(), Role.TENANT)))
                 .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/users?role=MANAGER")
+                        .header("Authorization", "Bearer " + jwt(manager.getId(), Role.MANAGER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
     }
 
     // ══════════════════════════════════════════════════════════════════════════

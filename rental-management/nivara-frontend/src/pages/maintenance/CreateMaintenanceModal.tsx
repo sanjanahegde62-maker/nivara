@@ -4,8 +4,16 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { maintenanceService } from '../../services/maintenanceService';
 import { leaseService } from '../../services/leaseService';
-import type { LeaseResponse } from '../../types/api';
-import { X } from 'lucide-react';
+import { applicationService } from '../../services/applicationService';
+import { DoorOpen, AlertTriangle, AlertCircle, Clock } from 'lucide-react';
+import AppDropdown from '../../components/ui/AppDropdown';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '../../components/ui/Dialog';
 
 const schema = z.object({
   unitId: z.coerce.number().min(1, 'Select a unit'),
@@ -19,15 +27,66 @@ interface Props {
   onCreated: () => void;
 }
 
+interface PermittedUnit {
+  unitId: number;
+  unitNumber: string;
+  propertyName: string;
+}
+
 export default function CreateMaintenanceModal({ onClose, onCreated }: Props) {
   const [serverError, setServerError] = useState('');
-  const [leases, setLeases] = useState<LeaseResponse[]>([]);
+  const [units, setUnits] = useState<PermittedUnit[]>([]);
+  const [unitLoadError, setUnitLoadError] = useState(false);
+  const [unitLoading, setUnitLoading] = useState(true);
 
-  useEffect(() => {
-    leaseService.list().then(setLeases).catch(() => {});
-  }, []);
+  async function loadPermittedUnits() {
+    setUnitLoading(true);
+    setUnitLoadError(false);
+    try {
+      const [leasesResult, appsResult] = await Promise.allSettled([
+        leaseService.list(),
+        applicationService.myApplications(),
+      ]);
+
+      const unitMap = new Map<number, PermittedUnit>();
+
+      if (leasesResult.status === 'fulfilled') {
+        for (const l of leasesResult.value) {
+          if (l.status.toUpperCase() === 'ACTIVE') {
+            unitMap.set(l.unitId, {
+              unitId: l.unitId,
+              unitNumber: l.unitNumber,
+              propertyName: l.propertyName,
+            });
+          }
+        }
+      }
+
+      if (appsResult.status === 'fulfilled') {
+        for (const a of appsResult.value) {
+          if (a.status.toUpperCase() === 'APPROVED' && !unitMap.has(a.unitId)) {
+            unitMap.set(a.unitId, {
+              unitId: a.unitId,
+              unitNumber: a.unitNumber,
+              propertyName: a.propertyName,
+            });
+          }
+        }
+      }
+
+      setUnits(Array.from(unitMap.values()));
+    } catch {
+      setUnitLoadError(true);
+    } finally {
+      setUnitLoading(false);
+    }
+  }
+
+  useEffect(() => { void loadPermittedUnits(); }, []);
 
   const {
+    setValue,
+    watch,
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
@@ -35,6 +94,9 @@ export default function CreateMaintenanceModal({ onClose, onCreated }: Props) {
     resolver: zodResolver(schema),
     defaultValues: { priority: 'MEDIUM' },
   });
+
+  const selectedUnitId = watch('unitId');
+  const selectedPriority = watch('priority');
 
   async function onSubmit(data: FormData) {
     setServerError('');
@@ -48,12 +110,12 @@ export default function CreateMaintenanceModal({ onClose, onCreated }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-warm-900/30 backdrop-blur-sm p-4">
-      <div className="card w-full max-w-md p-6 shadow-soft">
-        <div className="mb-5 flex items-center justify-between">
-          <h2 className="font-display text-xl font-semibold text-warm-900">Submit maintenance request</h2>
-          <button onClick={onClose} className="btn-ghost p-1.5"><X size={18} /></button>
-        </div>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-md p-5 sm:p-6">
+        <DialogHeader className="mb-5 pr-8">
+          <DialogTitle>Submit maintenance request</DialogTitle>
+        </DialogHeader>
+        <DialogClose />
         {serverError && (
           <div className="mb-4 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
             {serverError}
@@ -62,23 +124,41 @@ export default function CreateMaintenanceModal({ onClose, onCreated }: Props) {
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div>
             <label className="label">Unit</label>
-            <select className="input-field" {...register('unitId')}>
-              <option value="">Select your unit…</option>
-              {leases.map((l) => (
-                <option key={l.unitId} value={l.unitId}>
-                  Unit {l.unitNumber} — {l.propertyName}
-                </option>
-              ))}
-            </select>
-            {errors.unitId && <p className="mt-1.5 text-xs text-red-600">{errors.unitId.message}</p>}
+            {unitLoadError && (
+              <div role="alert" className="mb-2 flex items-center justify-between gap-2 text-xs text-[#9b4e43]">
+                <span>Your unit details could not be loaded.</span>
+                <button type="button" onClick={() => void loadPermittedUnits()} className="font-semibold underline underline-offset-2">Retry</button>
+              </div>
+            )}
+            {unitLoading && <p role="status" className="mb-2 text-xs text-[#738080]">Loading your units…</p>}
+            {!unitLoading && !unitLoadError && units.length === 0 && (
+              <p className="mb-2 text-xs text-[#738080]">No active lease or approved tenancy units found for your account.</p>
+            )}
+            <AppDropdown<number>
+              disabled={unitLoading || unitLoadError || units.length === 0}
+              placeholder={unitLoading ? 'Loading units…' : 'Select your unit…'}
+              value={selectedUnitId ? Number(selectedUnitId) : null}
+              options={units.map((u) => ({
+                value: u.unitId,
+                label: `Unit ${u.unitNumber}`,
+                description: u.propertyName,
+                icon: DoorOpen,
+              }))}
+              onChange={(val) => setValue('unitId', val, { shouldValidate: true })}
+              error={errors.unitId?.message}
+            />
           </div>
           <div>
-            <label className="label">Priority</label>
-            <select className="input-field" {...register('priority')}>
-              <option value="HIGH">High — Urgent</option>
-              <option value="MEDIUM">Medium</option>
-              <option value="LOW">Low</option>
-            </select>
+            <AppDropdown<'HIGH' | 'MEDIUM' | 'LOW'>
+              label="Priority"
+              value={selectedPriority || 'MEDIUM'}
+              options={[
+                { value: 'HIGH', label: 'High — Urgent', icon: AlertTriangle, description: 'Requires immediate attention' },
+                { value: 'MEDIUM', label: 'Medium', icon: Clock, description: 'Standard service request' },
+                { value: 'LOW', label: 'Low', icon: AlertCircle, description: 'Minor non-urgent fix' },
+              ]}
+              onChange={(val) => setValue('priority', val, { shouldValidate: true })}
+            />
           </div>
           <div>
             <label className="label">Description</label>
@@ -92,12 +172,16 @@ export default function CreateMaintenanceModal({ onClose, onCreated }: Props) {
           </div>
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
-            <button type="submit" disabled={isSubmitting} className="btn-primary">
+            <button
+              type="submit"
+              disabled={isSubmitting || unitLoading || units.length === 0}
+              className="h-10 bg-[#172F3B] px-4 text-sm font-semibold text-white transition hover:bg-[#284653] disabled:opacity-60"
+            >
               {isSubmitting ? 'Submitting…' : 'Submit request'}
             </button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

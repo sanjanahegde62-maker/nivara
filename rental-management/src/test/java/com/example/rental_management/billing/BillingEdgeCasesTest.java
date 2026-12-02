@@ -6,6 +6,7 @@ import com.example.rental_management.billing.entity.ChargeStatus;
 import com.example.rental_management.billing.entity.LedgerEntryType;
 import com.example.rental_management.billing.entity.RentCharge;
 import com.example.rental_management.billing.exception.BillingAccessDeniedException;
+import com.example.rental_management.billing.exception.InvalidBillingRequestException;
 import com.example.rental_management.billing.exception.InvalidPaymentException;
 import com.example.rental_management.billing.exception.ResourceNotFoundException;
 import com.example.rental_management.billing.repository.LedgerEntryRepository;
@@ -127,7 +128,7 @@ class BillingEdgeCasesTest {
     void createRentCharge_createsRentChargeLedgerEntry() {
         Lease lease = activeLease();
         Long ownerId = lease.getUnit().getProperty().getOwner().getId();
-        YearMonth month = YearMonth.of(2019, 2);
+        YearMonth month = YearMonth.from(lease.getStartDate()).plusMonths(1);
 
         long countBefore = ledgerEntryRepository
                 .findByLeaseIdOrderByCreatedAtAsc(lease.getId())
@@ -160,8 +161,9 @@ class BillingEdgeCasesTest {
         BigDecimal rent = lease.getMonthlyRent();
 
         // Create charge (adds 1 ledger entry)
+        YearMonth month = YearMonth.from(lease.getStartDate()).plusMonths(2);
         authenticate(ownerId, "OWNER");
-        billingService.createRentCharge(lease.getId(), YearMonth.of(2019, 3));
+        billingService.createRentCharge(lease.getId(), month);
 
         long countAfterCharge = ledgerEntryRepository
                 .findByLeaseIdOrderByCreatedAtAsc(lease.getId()).size();
@@ -170,7 +172,7 @@ class BillingEdgeCasesTest {
         RentCharge charge = rentChargeRepository
                 .findByLeaseIdOrderByBillingPeriodDesc(lease.getId())
                 .stream()
-                .filter(c -> c.getBillingPeriod().equals(LocalDate.of(2019, 3, 1)))
+                .filter(c -> c.getBillingPeriod().equals(month.atDay(1)))
                 .findFirst()
                 .orElseThrow();
 
@@ -219,7 +221,7 @@ class BillingEdgeCasesTest {
 
         // Create a charge (adds a RENT_CHARGE entry)
         authenticate(ownerId, "OWNER");
-        billingService.createRentCharge(lease.getId(), YearMonth.of(2019, 5));
+        billingService.createRentCharge(lease.getId(), YearMonth.from(lease.getStartDate()).plusMonths(3));
 
         List<LedgerEntryResponse> ledger = billingService.getLedger(lease.getId());
         assertThat(ledger).isNotEmpty();
@@ -268,6 +270,6 @@ class BillingEdgeCasesTest {
         assertThatThrownBy(() ->
                 billingService.recordPayment(new PaymentRequest(
                         null, new BigDecimal("100.00"), "UPI", null)))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(InvalidBillingRequestException.class);
     }
 }

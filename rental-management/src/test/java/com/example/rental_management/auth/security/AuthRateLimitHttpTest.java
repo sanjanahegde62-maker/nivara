@@ -3,7 +3,10 @@ package com.example.rental_management.auth.security;
 import com.example.rental_management.auth.service.JwtService;
 import com.example.rental_management.user.entity.Role;
 import com.example.rental_management.user.entity.User;
+import com.example.rental_management.user.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -11,9 +14,11 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+import java.util.EnumSet;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -43,17 +48,36 @@ class AuthRateLimitHttpTest {
     @Autowired MockMvc mockMvc;
     @Autowired JwtService jwtService;
     @Autowired AuthRateLimiter rateLimiter;
+    @Autowired UserRepository userRepository;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private User persistedRateUser;
 
-    /** A user ID that is never present in the DB — rate-limit keys are IP-based so the user doesn't need to exist. */
-    private static final long RATE_TEST_USER_ID = Long.MAX_VALUE - 42;
+    @BeforeEach
+    void createRateTestUser() {
+        User u = new User();
+        u.setName("RateLimit Test");
+        u.setEmail("ratelimit-" + UUID.randomUUID() + "@example.com");
+        u.setPasswordHash("hashed");
+        u.setRole(Role.TENANT);
+        u.setRoles(EnumSet.of(Role.TENANT));
+        u.setStatus("ACTIVE");
+        u.setEmailVerified(true);
+        LocalDateTime now = LocalDateTime.now();
+        u.setCreatedAt(now);
+        u.setUpdatedAt(now);
+        persistedRateUser = userRepository.saveAndFlush(u);
+    }
 
-    private String tokenFor(long id) {
-        User stub = new User();
-        stub.setId(id);
-        stub.setRole(Role.TENANT);
-        return jwtService.generateToken(stub);
+    @AfterEach
+    void cleanupRateTestUser() {
+        if (persistedRateUser != null && persistedRateUser.getId() != null) {
+            userRepository.deleteById(persistedRateUser.getId());
+        }
+    }
+
+    private String tokenForPersistedUser() {
+        return jwtService.generateToken(persistedRateUser);
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -90,8 +114,8 @@ class AuthRateLimitHttpTest {
 
     @Test
     void changePassword_rateLimited_after5Attempts() throws Exception {
-        String token = tokenFor(RATE_TEST_USER_ID);
-        Map<String, Object> body = Map.of("newPassword", "NewStrongPass1!");
+        String token = tokenForPersistedUser();
+        Map<String, Object> body = Map.of("currentPassword", "OldPass1!", "newPassword", "NewStrongPass1!");
         String json = objectMapper.writeValueAsString(body);
 
         int allowed = 0;

@@ -3,135 +3,480 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { Eye, EyeOff, ShieldCheck, Building2, CheckCircle2, User, KeyRound } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { Building2, Eye, EyeOff } from 'lucide-react';
-import type { Role } from '../../types/api';
+import AuthPageLayout from '../../components/auth/AuthPageLayout';
+import GoogleAuthButton from '../../components/auth/GoogleAuthButton';
+import { authService } from '../../services/authService';
 
-const schema = z.object({
-  name: z.string().min(2, 'Full name is required'),
-  email: z.string().email('Enter a valid email'),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
-  phone: z.string().optional(),
-  role: z.enum(['OWNER', 'MANAGER', 'TENANT', 'MAINTENANCE_STAFF'] as const),
+const passwordRule = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9\s]).+$/;
+
+const tenantSchema = z.object({
+  name: z.string().trim().min(2, 'Enter your full name').max(100, 'Name must be at most 100 characters'),
+  email: z.string().trim().email('Enter a valid email address').max(254, 'Email must be at most 254 characters'),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters')
+    .max(72, 'Password must be at most 72 characters')
+    .regex(passwordRule, 'Use uppercase and lowercase letters, a number, and a symbol'),
+  phone: z.string().max(20, 'Phone must be at most 20 characters').optional(),
 });
-type FormData = z.infer<typeof schema>;
+type TenantFormData = z.infer<typeof tenantSchema>;
 
-const ROLES: { value: Role; label: string }[] = [
-  { value: 'TENANT', label: 'Tenant — looking for a home' },
-  { value: 'OWNER', label: 'Owner — I own properties' },
-  { value: 'MANAGER', label: 'Manager — I manage properties' },
-  { value: 'MAINTENANCE_STAFF', label: 'Maintenance Staff' },
-];
+const staffInviteSchema = z.object({
+  inviteCode: z.string().trim().min(4, 'Enter the unique invite code (e.g. NIV-XXXX-XXXX)').max(24),
+  passcode: z.string().trim().min(4, 'Enter the protection passcode').max(20),
+  name: z.string().trim().min(2, 'Enter your full name').max(100),
+  email: z.string().trim().email('Enter the invited email address').max(254),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters')
+    .max(72, 'Password must be at most 72 characters')
+    .regex(passwordRule, 'Use uppercase and lowercase letters, a number, and a symbol'),
+  phone: z.string().max(20).optional(),
+});
+type StaffInviteFormData = z.infer<typeof staffInviteSchema>;
+
+const fieldClass =
+  'w-full border border-[#d9ded9] bg-white px-3.5 py-2.5 text-sm text-[#172F3B] placeholder:text-[#9aa4a2] outline-none transition focus:border-[#708268] focus:ring-2 focus:ring-[#708268]/15';
+
+function extractApiError(err: unknown, fallback: string): string {
+  const axiosErr = err as { response?: { status?: number; data?: { message?: string } }; request?: unknown };
+  if (axiosErr?.response?.data?.message) {
+    return axiosErr.response.data.message;
+  }
+  if (!axiosErr?.response && axiosErr?.request) {
+    return 'Unable to reach the Nivara server. Please ensure the backend is running and try again.';
+  }
+  return fallback;
+}
 
 export default function RegisterPage() {
-  const { register: registerUser } = useAuth();
+  const { register: registerUser, googleLogin, acceptStaffInviteByCode } = useAuth();
   const navigate = useNavigate();
-  const [showPw, setShowPw] = useState(false);
+  const [activeTab, setActiveTab] = useState<'tenant' | 'staff'>('tenant');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showPasscode, setShowPasscode] = useState(false);
   const [serverError, setServerError] = useState('');
 
+  // Tenant registration form
   const {
-    register,
-    handleSubmit,
-    formState: { errors, isSubmitting },
-  } = useForm<FormData>({
-    resolver: zodResolver(schema),
-    defaultValues: { role: 'TENANT' },
+    register: registerTenant,
+    handleSubmit: handleTenantSubmit,
+    formState: { errors: tenantErrors, isSubmitting: isTenantSubmitting },
+  } = useForm<TenantFormData>({
+    resolver: zodResolver(tenantSchema),
   });
 
-  async function onSubmit(data: FormData) {
+  // Manager / Maintenance Staff invite code form
+  const {
+    register: registerStaff,
+    handleSubmit: handleStaffSubmit,
+    watch: watchStaff,
+    formState: { errors: staffErrors, isSubmitting: isStaffSubmitting },
+  } = useForm<StaffInviteFormData>({
+    resolver: zodResolver(staffInviteSchema),
+  });
+  const staffEmail = watchStaff('email') ?? '';
+  const [foundInvitePopup, setFoundInvitePopup] = useState<{
+    role: string;
+    propertyName: string;
+  } | null>(null);
+  const [lookingUpInvite, setLookingUpInvite] = useState(false);
+
+  async function handleLookupInvite(emailToCheck?: string) {
+    const target = (emailToCheck ?? staffEmail).trim();
+    if (!target || !target.includes('@')) return;
+    setLookingUpInvite(true);
+    try {
+      const res = await authService.lookupStaffInvitation(target);
+      if (res.found) {
+        setFoundInvitePopup({
+          role: res.role ?? 'STAFF',
+          propertyName: res.propertyName ?? 'Assigned Property',
+        });
+      } else {
+        setFoundInvitePopup(null);
+      }
+    } catch {
+      setFoundInvitePopup(null);
+    } finally {
+      setLookingUpInvite(false);
+    }
+  }
+
+  async function handleTenantGoogleSuccess(idToken: string) {
     setServerError('');
     try {
-      await registerUser(data);
+      await googleLogin(idToken, 'TENANT');
       navigate('/dashboard');
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message
-        ?? 'Registration failed. Please try again.';
-      setServerError(msg);
+      setServerError(extractApiError(err, 'We couldn’t create your account with Google. Please try again.'));
+    }
+  }
+
+  async function onTenantSubmit(data: TenantFormData) {
+    setServerError('');
+    try {
+      await registerUser({ ...data, role: 'TENANT' });
+      navigate('/dashboard');
+    } catch (err: unknown) {
+      setServerError(extractApiError(err, 'We couldn’t create your account. Please try again.'));
+    }
+  }
+
+  async function onStaffSubmit(data: StaffInviteFormData) {
+    setServerError('');
+    try {
+      await acceptStaffInviteByCode({
+        inviteCode: data.inviteCode,
+        passcode: data.passcode,
+        email: data.email,
+        name: data.name,
+        password: data.password,
+        phone: data.phone,
+      });
+      navigate('/dashboard');
+    } catch (err: unknown) {
+      setServerError(extractApiError(err, 'Invalid invite code, passcode, or email. Please check with your property owner.'));
     }
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-ivory-100 px-4 py-10">
-      <div className="w-full max-w-md">
-        {/* Brand */}
-        <div className="mb-8 flex flex-col items-center gap-3 text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-terracotta-500 shadow-soft">
-            <Building2 size={28} className="text-white" />
+    <AuthPageLayout
+      eyebrow="Make yourself at home"
+      title="Create your account"
+      description="Join Nivara for a more considered rental experience."
+      footer={
+        <>
+          Already have an account?{' '}
+          <Link
+            to="/login"
+            className="ml-1 font-semibold text-[#172F3B] underline decoration-[#a9b5a2] underline-offset-4 hover:text-[#708268]"
+          >
+            Sign in
+          </Link>
+        </>
+      }
+    >
+      {serverError && (
+        <p role="alert" className="mb-4 border border-[#e8c7be] bg-[#fff7f4] px-3.5 py-3 text-sm leading-5 text-[#8c3f32]">
+          {serverError}
+        </p>
+      )}
+
+      {/* Account Type Selector Tabs */}
+      <div className="mb-5 grid grid-cols-2 gap-1 rounded bg-[#eeece6] p-1 text-xs font-semibold dark:bg-[#111318] dark:border dark:border-[#2c313d]">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('tenant');
+            setServerError('');
+          }}
+          className={`flex items-center justify-center gap-1.5 rounded py-2 transition ${
+            activeTab === 'tenant'
+              ? 'bg-white text-[#172F3B] shadow-sm dark:bg-[#2c313d] dark:text-[#f4f4f6]'
+              : 'text-[#667579] hover:text-[#172F3B] dark:text-[#9aa3b2] dark:hover:text-[#f4f4f6]'
+          }`}
+        >
+          <User size={14} />
+          <span>Tenant / New Account</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('staff');
+            setServerError('');
+          }}
+          className={`flex items-center justify-center gap-1.5 rounded py-2 transition ${
+            activeTab === 'staff'
+              ? 'bg-white text-[#172F3B] shadow-sm dark:bg-[#2c313d] dark:text-[#f4f4f6]'
+              : 'text-[#667579] hover:text-[#172F3B] dark:text-[#9aa3b2] dark:hover:text-[#f4f4f6]'
+          }`}
+        >
+          <KeyRound size={14} />
+          <span>Manager / Staff</span>
+        </button>
+      </div>
+
+      {activeTab === 'tenant' ? (
+        <>
+          <p className="mb-3.5 text-xs leading-5 text-[#738280]">
+            By continuing you indicate that you agree to Nivara’s{' '}
+            <Link
+              to="/terms"
+              className="text-[#172F3B] underline decoration-[#a9b5a2] underline-offset-2 hover:text-[#708268]"
+            >
+              Terms of Service
+            </Link>{' '}
+            and{' '}
+            <Link
+              to="/privacy"
+              className="text-[#172F3B] underline decoration-[#a9b5a2] underline-offset-2 hover:text-[#708268]"
+            >
+              Privacy Policy
+            </Link>
+            .
+          </p>
+
+          <div className="mb-4">
+            <GoogleAuthButton
+              onSuccess={handleTenantGoogleSuccess}
+              onError={(msg) => setServerError(msg)}
+              label="Sign up with Google"
+            />
           </div>
-          <div>
-            <h1 className="font-display text-3xl font-semibold text-warm-900">Create account</h1>
-            <p className="mt-1 text-sm text-warm-700">Join Nivara today</p>
+
+          <div className="relative my-4 flex items-center justify-center">
+            <div className="w-full border-t border-[#e2dfd5]" />
+            <span className="absolute bg-white px-3 text-[11px] font-medium uppercase tracking-wider text-[#87918e]">
+              or register with email
+            </span>
           </div>
-        </div>
 
-        <div className="card p-8">
-          {serverError && (
-            <div className="mb-5 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
-              {serverError}
-            </div>
-          )}
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+          <form onSubmit={handleTenantSubmit(onTenantSubmit)} noValidate className="space-y-3">
             <div>
-              <label className="label">Full name</label>
-              <input type="text" placeholder="Alex Johnson" className="input-field" {...register('name')} />
-              {errors.name && <p className="mt-1.5 text-xs text-red-600">{errors.name.message}</p>}
-            </div>
-
-            <div>
-              <label className="label">Email address</label>
-              <input type="email" placeholder="you@example.com" className="input-field" {...register('email')} />
-              {errors.email && <p className="mt-1.5 text-xs text-red-600">{errors.email.message}</p>}
+              <label htmlFor="register-name" className="mb-1 block text-xs font-semibold text-[#344e56]">
+                Full name
+              </label>
+              <input
+                id="register-name"
+                type="text"
+                autoComplete="name"
+                placeholder="Alex Johnson"
+                aria-invalid={!!tenantErrors.name}
+                className={`${fieldClass} ${tenantErrors.name ? 'border-red-400' : ''}`}
+                {...registerTenant('name')}
+              />
+              {tenantErrors.name && <p className="mt-1 text-xs text-red-700">{tenantErrors.name.message}</p>}
             </div>
 
             <div>
-              <label className="label">Phone (optional)</label>
-              <input type="tel" placeholder="+91 98765 43210" className="input-field" {...register('phone')} />
+              <label htmlFor="register-email" className="mb-1 block text-xs font-semibold text-[#344e56]">
+                Email address
+              </label>
+              <input
+                id="register-email"
+                type="email"
+                autoComplete="email"
+                placeholder="you@example.com"
+                aria-invalid={!!tenantErrors.email}
+                className={`${fieldClass} ${tenantErrors.email ? 'border-red-400' : ''}`}
+                {...registerTenant('email')}
+              />
+              {tenantErrors.email && <p className="mt-1 text-xs text-red-700">{tenantErrors.email.message}</p>}
             </div>
 
             <div>
-              <label className="label">I am a…</label>
-              <select className="input-field" {...register('role')}>
-                {ROLES.map((r) => (
-                  <option key={r.value} value={r.value}>{r.label}</option>
-                ))}
-              </select>
-              {errors.role && <p className="mt-1.5 text-xs text-red-600">{errors.role.message}</p>}
+              <label htmlFor="register-phone" className="mb-1 block text-xs font-semibold text-[#344e56]">
+                Phone <span className="font-normal text-[#87918e]">(optional)</span>
+              </label>
+              <input id="register-phone" type="tel" autoComplete="tel" placeholder="Phone number" className={fieldClass} {...registerTenant('phone')} />
             </div>
 
             <div>
-              <label className="label">Password</label>
+              <label htmlFor="register-password" className="mb-1 block text-xs font-semibold text-[#344e56]">
+                Password
+              </label>
               <div className="relative">
                 <input
-                  type={showPw ? 'text' : 'password'}
-                  placeholder="min 8 characters"
-                  className="input-field pr-10"
-                  {...register('password')}
+                  id="register-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  placeholder="At least 8 characters"
+                  aria-invalid={!!tenantErrors.password}
+                  className={`${fieldClass} pr-12 ${tenantErrors.password ? 'border-red-400' : ''}`}
+                  {...registerTenant('password')}
                 />
                 <button
                   type="button"
-                  onClick={() => setShowPw((p) => !p)}
-                  className="absolute inset-y-0 right-3 flex items-center text-warm-400 hover:text-warm-700"
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-[#74817f] transition hover:text-[#172F3B]"
                 >
-                  {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                 </button>
               </div>
-              {errors.password && <p className="mt-1.5 text-xs text-red-600">{errors.password.message}</p>}
+              {tenantErrors.password && <p className="mt-1 text-xs text-red-700">{tenantErrors.password.message}</p>}
             </div>
 
-            <button type="submit" disabled={isSubmitting} className="btn-primary w-full py-3">
-              {isSubmitting ? 'Creating account…' : 'Create account'}
+            <div className="flex items-center gap-2 rounded border border-[#e4e7e2] bg-[#f9faf7] px-3 py-2 text-xs text-[#526b4d]">
+              <ShieldCheck size={16} className="shrink-0 text-[#708268]" />
+              <span>A verification link will be sent to your email to verify your account.</span>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isTenantSubmitting}
+              className="mt-1 inline-flex h-11 w-full items-center justify-center bg-[#172F3B] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#284653] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isTenantSubmitting ? 'Creating account…' : 'Create Account'}
+            </button>
+
+            <div className="mt-3 flex items-start gap-2 rounded border border-[#e7e5dc] bg-[#faf9f5] px-3 py-2.5 text-xs text-[#52666b] dark:border-[#2c313d] dark:bg-[#1a1e26] dark:text-[#9ea7b8]">
+              <Building2 size={15} className="mt-0.5 shrink-0 text-[#708268]" />
+              <span>
+                Want to list properties as an <strong>Owner</strong>? Create your account above (or sign in with Google), then submit an Owner application from{' '}
+                <strong>Profile &amp; Account</strong> for admin review.
+              </span>
+            </div>
+          </form>
+        </>
+      ) : (
+        <div className="space-y-4">
+          <div className="rounded border border-[#dce3d8] bg-[#f4f7f2] p-3.5 text-xs text-[#344e56]">
+            <p className="font-semibold text-[#172F3B] flex items-center gap-1.5">
+              <KeyRound size={14} className="text-[#708268]" />
+              Manager &amp; Maintenance Staff Onboarding
+            </p>
+            <p className="mt-1 leading-5 text-[#52666b]">
+              Enter the <strong>Invite Code</strong> and <strong>6-digit Passcode</strong> shared by your property owner to activate your staff account.
+            </p>
+          </div>
+
+          {foundInvitePopup && (
+            <div className="rounded border border-[#cbe0c6] bg-[#f2f8f0] p-3.5 text-xs text-[#2f4b26] shadow-sm">
+              <div className="flex items-center gap-1.5 font-semibold">
+                <CheckCircle2 size={14} className="text-[#526b4d]" />
+                <span>Pending Invitation Verified</span>
+              </div>
+              <p className="mt-1 text-[11px] text-[#465b41]">
+                Role: <strong>{foundInvitePopup.role.replace('_', ' ')}</strong> · Property:{' '}
+                <strong>{foundInvitePopup.propertyName}</strong>. Enter the invite code and passcode from your owner below.
+              </p>
+            </div>
+          )}
+
+          <form onSubmit={handleStaffSubmit(onStaffSubmit)} className="space-y-3.5" noValidate>
+            <div>
+              <label htmlFor="staff-email" className="mb-1 block text-xs font-semibold text-[#344e56]">
+                Invited Email Address *
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="staff-email"
+                  type="email"
+                  placeholder="manager@example.com"
+                  className={fieldClass}
+                  {...registerStaff('email', {
+                    onBlur: (e) => void handleLookupInvite(e.target.value),
+                  })}
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleLookupInvite()}
+                  disabled={lookingUpInvite}
+                  className="shrink-0 border border-[#d9ded9] bg-white px-3 text-xs font-semibold text-[#172F3B] transition hover:bg-[#f6f4ee] disabled:opacity-50"
+                >
+                  {lookingUpInvite ? 'Checking…' : 'Find Code'}
+                </button>
+              </div>
+              {staffErrors.email && <p className="mt-1 text-xs text-[#9b4e43]">{staffErrors.email.message}</p>}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="staff-code" className="mb-1 block text-xs font-semibold text-[#344e56]">
+                  Assigned Invite Code *
+                </label>
+                <input
+                  id="staff-code"
+                  type="text"
+                  placeholder="NIV-XXXX-XXXX"
+                  className={`${fieldClass} font-mono uppercase tracking-wider`}
+                  {...registerStaff('inviteCode')}
+                />
+                {staffErrors.inviteCode && <p className="mt-1 text-xs text-[#9b4e43]">{staffErrors.inviteCode.message}</p>}
+              </div>
+
+              <div>
+                <label htmlFor="staff-passcode" className="mb-1 block text-xs font-semibold text-[#344e56]">
+                  Set Protection Passcode *
+                </label>
+                <div className="relative">
+                  <input
+                    id="staff-passcode"
+                    type={showPasscode ? 'text' : 'password'}
+                    placeholder="Create a passcode (min 4 chars)"
+                    className={`${fieldClass} pr-10 font-mono tracking-widest`}
+                    {...registerStaff('passcode')}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPasscode((p) => !p)}
+                    aria-label={showPasscode ? 'Hide passcode' : 'Show passcode'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#87918e] hover:text-[#172F3B]"
+                  >
+                    {showPasscode ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+                {staffErrors.passcode && <p className="mt-1 text-xs text-[#9b4e43]">{staffErrors.passcode.message}</p>}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="staff-name" className="mb-1 block text-xs font-semibold text-[#344e56]">
+                  Full name *
+                </label>
+                <input
+                  id="staff-name"
+                  type="text"
+                  placeholder="Alex Morgan"
+                  className={fieldClass}
+                  {...registerStaff('name')}
+                />
+                {staffErrors.name && <p className="mt-1 text-xs text-[#9b4e43]">{staffErrors.name.message}</p>}
+              </div>
+
+              <div>
+                <label htmlFor="staff-phone" className="mb-1 block text-xs font-semibold text-[#344e56]">
+                  Phone <span className="font-normal text-[#87918e]">(optional)</span>
+                </label>
+                <input
+                  id="staff-phone"
+                  type="tel"
+                  placeholder="+91 98765 43210"
+                  className={fieldClass}
+                  {...registerStaff('phone')}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="staff-password" className="mb-1 block text-xs font-semibold text-[#344e56]">
+                Create Password *
+              </label>
+              <div className="relative">
+                <input
+                  id="staff-password"
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="Min 8 chars, upper, lower, number & symbol"
+                  className={`${fieldClass} pr-10`}
+                  {...registerStaff('password')}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((p) => !p)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#87918e] hover:text-[#172F3B]"
+                >
+                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
+              {staffErrors.password && <p className="mt-1 text-xs text-[#9b4e43]">{staffErrors.password.message}</p>}
+            </div>
+
+            <button
+              type="submit"
+              disabled={isStaffSubmitting}
+              className="mt-2 inline-flex h-11 w-full items-center justify-center bg-[#172F3B] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#284653] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isStaffSubmitting ? 'Verifying & Activating…' : 'Activate Manager / Staff Account'}
             </button>
           </form>
         </div>
-
-        <p className="mt-5 text-center text-sm text-warm-700">
-          Already have an account?{' '}
-          <Link to="/login" className="font-semibold text-terracotta-500 hover:text-terracotta-600">
-            Sign in
-          </Link>
-        </p>
-      </div>
-    </div>
+      )}
+    </AuthPageLayout>
   );
 }

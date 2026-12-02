@@ -1,9 +1,11 @@
 /** @type {import('tailwindcss').Config} */
 export default {
+  darkMode: 'class',
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
       colors: {
+        navy: { 900: '#172b36', 800: '#213b46', 700: '#31535b' },
         // Nivara brand palette
         ivory: {
           50:  '#fdfcf9',

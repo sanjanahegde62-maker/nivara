@@ -54,7 +54,25 @@ class RegistrationContractTest {
                 .andExpect(jsonPath("$.id").isNumber())
                 .andExpect(jsonPath("$.name").value("New User"))
                 .andExpect(jsonPath("$.email").value(email))
-                .andExpect(jsonPath("$.role").value("TENANT"));
+                .andExpect(jsonPath("$.role").value("TENANT"))
+                .andExpect(jsonPath("$.roles[0]").value("TENANT"));
+    }
+
+    @Test
+    void register_rejectsPrivilegedRoleSelfRegistration() throws Exception {
+        String email = "reg-role-" + UUID.randomUUID() + "@example.com";
+        Map<String, Object> body = Map.of(
+                "name", "New User",
+                "email", email,
+                "password", "SecurePass1!",
+                "role", "OWNER"
+        );
+
+        mockMvc.perform(post("/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -68,7 +86,7 @@ class RegistrationContractTest {
                 "name", "First User",
                 "email", email,
                 "password", "SecurePass1!",
-                "role", "OWNER"
+                "role", "TENANT"
         );
         // First call succeeds
         mockMvc.perform(post("/auth/register")
@@ -82,7 +100,7 @@ class RegistrationContractTest {
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").isNotEmpty());
+                .andExpect(jsonPath("$.message").value("An account with this email address is already registered"));
     }
 
     // ══════════════════════════════════════════════════════════════════════════

@@ -142,4 +142,57 @@ public interface ReportRepository extends JpaRepository<Property, Long> {
             @Param("managerId") Long managerId,
             @Param("from") String from,
             @Param("to") String to);
+
+    /**
+     * Total income (completed payments) per property for a given tenant.
+     */
+    @Query(value = """
+        SELECT p.id,
+               p.name,
+               p.address,
+               COALESCE(SUM(bp.amount), 0)  AS total_income,
+               COUNT(bp.id)                  AS payment_count
+        FROM leases l
+        JOIN units u ON u.id = l.unit_id
+        JOIN properties p ON p.id = u.property_id
+        JOIN rent_charges rc ON rc.lease_id = l.id
+        LEFT JOIN billing_payments bp
+               ON bp.rent_charge_id = rc.id
+              AND bp.status         = 'COMPLETED'
+              AND (CAST(:from AS date) IS NULL OR bp.payment_date >= CAST(:from AS date))
+              AND (CAST(:to   AS date) IS NULL OR bp.payment_date <= CAST(:to   AS date))
+        WHERE l.tenant_id = :tenantId
+        GROUP BY p.id, p.name, p.address
+        ORDER BY p.id
+    """, nativeQuery = true)
+    List<Object[]> incomeByTenant(
+            @Param("tenantId") Long tenantId,
+            @Param("from") String from,
+            @Param("to") String to);
+
+    /**
+     * Total late fees per property for a given tenant.
+     */
+    @Query(value = """
+        SELECT p.id,
+               p.name,
+               p.address,
+               COALESCE(SUM(le.amount), 0)  AS total_late_fees,
+               COUNT(le.id)                  AS late_fee_count
+        FROM leases l
+        JOIN units u ON u.id = l.unit_id
+        JOIN properties p ON p.id = u.property_id
+        LEFT JOIN ledger_entries le
+               ON le.lease_id   = l.id
+              AND le.entry_type = 'LATE_FEE'
+              AND (CAST(:from AS date) IS NULL OR le.fee_date >= CAST(:from AS date))
+              AND (CAST(:to   AS date) IS NULL OR le.fee_date <= CAST(:to   AS date))
+        WHERE l.tenant_id = :tenantId
+        GROUP BY p.id, p.name, p.address
+        ORDER BY p.id
+    """, nativeQuery = true)
+    List<Object[]> expensesByTenant(
+            @Param("tenantId") Long tenantId,
+            @Param("from") String from,
+            @Param("to") String to);
 }

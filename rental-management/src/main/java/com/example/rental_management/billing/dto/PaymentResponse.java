@@ -19,6 +19,11 @@ public record PaymentResponse(
         String paymentMethod,
         PaymentStatus status,
         String reference,
+        boolean simulated,
+        String gatewayProvider,
+        String gatewayOrderId,
+        String gatewayPaymentId,
+        String refundId,
         LocalDateTime createdAt
 ) {
     public static PaymentResponse from(Payment p) {
@@ -31,6 +36,11 @@ public record PaymentResponse(
                 p.getPaymentMethod(),
                 p.getStatus(),
                 p.getReference(),
+                p.isSimulated(),
+                p.getGatewayProvider(),
+                p.getGatewayOrderId(),
+                p.getGatewayPaymentId(),
+                p.getRefundId(),
                 p.getCreatedAt()
         );
     }

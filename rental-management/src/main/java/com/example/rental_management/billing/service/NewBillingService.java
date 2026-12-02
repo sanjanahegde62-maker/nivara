@@ -4,19 +4,24 @@ import com.example.rental_management.auth.security.SecurityUtil;
 import com.example.rental_management.billing.dto.*;
 import com.example.rental_management.billing.entity.*;
 import com.example.rental_management.billing.exception.*;
+import com.example.rental_management.billing.gateway.RazorpayGatewayClient;
 import com.example.rental_management.billing.repository.*;
 import com.example.rental_management.lease.entity.Lease;
 import com.example.rental_management.lease.repository.LeaseRepository;
 import com.example.rental_management.property.entity.PropertyManager;
 import com.example.rental_management.property.repository.PropertyManagerRepository;
 import com.example.rental_management.user.entity.Role;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 /**
  * Core billing workflow service.
@@ -33,6 +38,23 @@ public class NewBillingService {
     private final PaymentRepository paymentRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
     private final PropertyManagerRepository propertyManagerRepository;
+    private final RazorpayGatewayClient razorpayGatewayClient;
+
+    @Autowired
+    public NewBillingService(
+            LeaseRepository leaseRepository,
+            RentChargeRepository rentChargeRepository,
+            PaymentRepository paymentRepository,
+            LedgerEntryRepository ledgerEntryRepository,
+            PropertyManagerRepository propertyManagerRepository,
+            RazorpayGatewayClient razorpayGatewayClient) {
+        this.leaseRepository = leaseRepository;
+        this.rentChargeRepository = rentChargeRepository;
+        this.paymentRepository = paymentRepository;
+        this.ledgerEntryRepository = ledgerEntryRepository;
+        this.propertyManagerRepository = propertyManagerRepository;
+        this.razorpayGatewayClient = razorpayGatewayClient;
+    }
 
     public NewBillingService(
             LeaseRepository leaseRepository,
@@ -40,11 +62,7 @@ public class NewBillingService {
             PaymentRepository paymentRepository,
             LedgerEntryRepository ledgerEntryRepository,
             PropertyManagerRepository propertyManagerRepository) {
-        this.leaseRepository = leaseRepository;
-        this.rentChargeRepository = rentChargeRepository;
-        this.paymentRepository = paymentRepository;
-        this.ledgerEntryRepository = ledgerEntryRepository;
-        this.propertyManagerRepository = propertyManagerRepository;
+        this(leaseRepository, rentChargeRepository, paymentRepository, ledgerEntryRepository, propertyManagerRepository, null);
     }
 
     // ── RENT CHARGES ─────────────────────────────────────────────────────────
@@ -75,13 +93,13 @@ public class NewBillingService {
                     + " and billing period " + billingMonth);
         }
 
-        // Due date is the 1st of the billing month (or override as needed)
-        LocalDate dueDate = billingMonth.atDay(1);
+        BigDecimal amount = BillingScheduleCalculator.calculateChargeAmount(lease, billingMonth);
+        LocalDate dueDate = BillingScheduleCalculator.calculateDueDate(lease, billingMonth);
 
         RentCharge charge = new RentCharge();
         charge.setLease(lease);
         charge.setBillingPeriod(periodDate);
-        charge.setAmount(lease.getMonthlyRent());
+        charge.setAmount(amount);
         charge.setDueDate(dueDate);
         charge.setStatus(ChargeStatus.PENDING);
         charge = rentChargeRepository.save(charge);
@@ -99,6 +117,64 @@ public class NewBillingService {
     }
 
     /**
+     * Idempotently ensures a RentCharge exists for the current billing month on an ACTIVE lease.
+     * Callable by the lease's TENANT, OWNER, or assigned MANAGER so tenants can pay anytime within the month.
+     */
+    @Transactional
+    public RentChargeResponse ensureCurrentMonthCharge(Long leaseId) {
+        Lease lease = requireLease(leaseId);
+        authorizeLeaseRead(lease);
+
+        if (!"ACTIVE".equalsIgnoreCase(lease.getStatus())) {
+            throw new IllegalStateException("rent charges can only be created for an active lease");
+        }
+
+        YearMonth currentMonth = YearMonth.now();
+        RentCharge charge = ensureChargeForMonthInternal(lease, currentMonth);
+        BigDecimal paid = paymentRepository.sumCompletedByRentChargeId(charge.getId());
+        return RentChargeResponse.from(charge, paid != null ? paid : BigDecimal.ZERO, LocalDate.now());
+    }
+
+    /**
+     * System-level helper used by automated schedulers/reminders to ensure a rent charge exists
+     * for an active lease and billing month without requiring a user HTTP session.
+     */
+    @Transactional
+    public RentCharge ensureChargeForMonthInternal(Lease lease, YearMonth month) {
+        LocalDate periodDate = RentCharge.periodFrom(month);
+
+        RentCharge existing = rentChargeRepository.findByLeaseIdOrderByBillingPeriodDesc(lease.getId()).stream()
+                .filter(rc -> rc.getBillingPeriod().equals(periodDate))
+                .findFirst()
+                .orElse(null);
+
+        if (existing != null) {
+            return existing;
+        }
+
+        BigDecimal amount = BillingScheduleCalculator.calculateChargeAmount(lease, month);
+        LocalDate dueDate = BillingScheduleCalculator.calculateDueDate(lease, month);
+
+        RentCharge charge = new RentCharge();
+        charge.setLease(lease);
+        charge.setBillingPeriod(periodDate);
+        charge.setAmount(amount);
+        charge.setDueDate(dueDate);
+        charge.setStatus(ChargeStatus.PENDING);
+        charge = rentChargeRepository.save(charge);
+
+        LedgerEntry entry = new LedgerEntry();
+        entry.setLease(lease);
+        entry.setEntryType(LedgerEntryType.RENT_CHARGE);
+        entry.setAmount(charge.getAmount());
+        entry.setDescription("Rent charge for " + month);
+        entry.setRentChargeId(charge.getId());
+        ledgerEntryRepository.save(entry);
+
+        return charge;
+    }
+
+    /**
      * Return all charges for a lease with the calculated balance summary.
      * Row-level authorisation is enforced: tenants see only their own lease,
      * owners see only leases for their properties, managers only their assignments.
@@ -111,8 +187,15 @@ public class NewBillingService {
         List<RentCharge> charges =
                 rentChargeRepository.findByLeaseIdOrderByBillingPeriodDesc(leaseId);
 
+        LocalDate today = LocalDate.now();
+        Map<Long, BigDecimal> paidByCharge = new HashMap<>();
+        for (RentCharge rc : charges) {
+            BigDecimal paid = paymentRepository.sumCompletedByRentChargeId(rc.getId());
+            paidByCharge.put(rc.getId(), paid != null ? paid : BigDecimal.ZERO);
+        }
+
         List<RentChargeResponse> responseList = charges.stream()
-                .map(RentChargeResponse::from)
+                .map(rc -> RentChargeResponse.from(rc, paidByCharge.get(rc.getId()), today))
                 .toList();
 
         // Calculate balance from charges + payments (no mutable balance field)
@@ -120,8 +203,7 @@ public class NewBillingService {
                 .map(RentCharge::getAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        BigDecimal totalPaid = charges.stream()
-                .map(rc -> paymentRepository.sumCompletedByRentChargeId(rc.getId()))
+        BigDecimal totalPaid = paidByCharge.values().stream()
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal outstanding = totalCharged.subtract(totalPaid);
@@ -145,16 +227,16 @@ public class NewBillingService {
     @Transactional
     public PaymentResponse recordPayment(PaymentRequest request) {
         if (request.rentChargeId() == null) {
-            throw new IllegalArgumentException("rentChargeId is required");
+            throw new InvalidBillingRequestException("rentChargeId is required");
         }
         if (request.amount() == null || request.amount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new InvalidPaymentException("payment amount must be greater than zero");
         }
         if (request.paymentMethod() == null || request.paymentMethod().isBlank()) {
-            throw new IllegalArgumentException("paymentMethod is required");
+            throw new InvalidBillingRequestException("paymentMethod is required");
         }
 
-        RentCharge charge = rentChargeRepository.findById(request.rentChargeId())
+        RentCharge charge = rentChargeRepository.findByIdForUpdate(request.rentChargeId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "rent charge not found: " + request.rentChargeId()));
 
@@ -162,6 +244,14 @@ public class NewBillingService {
 
         // Only the tenant who owns this lease may make payments
         authorizeTenantPayment(lease);
+
+        if (request.idempotencyKey() != null && !request.idempotencyKey().isBlank()) {
+            Optional<Payment> duplicate = paymentRepository.findByRentChargeIdAndIdempotencyKey(
+                    charge.getId(), request.idempotencyKey().trim());
+            if (duplicate.isPresent()) {
+                return PaymentResponse.from(duplicate.get());
+            }
+        }
 
         if (charge.getStatus() == ChargeStatus.PAID) {
             throw new InvalidPaymentException(
@@ -186,6 +276,10 @@ public class NewBillingService {
         payment.setPaymentMethod(request.paymentMethod());
         payment.setStatus(PaymentStatus.COMPLETED);
         payment.setReference(request.reference());
+        if (request.idempotencyKey() != null && !request.idempotencyKey().isBlank()) {
+            payment.setIdempotencyKey(request.idempotencyKey().trim());
+        }
+        payment.setSimulated(true);
         payment = paymentRepository.save(payment);
 
         // 5. Update charge status
@@ -220,6 +314,223 @@ public class NewBillingService {
         authorizeLeaseRead(payment.getRentCharge().getLease());
 
         return PaymentResponse.from(payment);
+    }
+
+    /**
+     * Refund/reverse a completed payment (OWNER or assigned MANAGER only).
+     * Restores the rent charge status and appends an immutable REFUND ledger entry.
+     */
+    @Transactional
+    public PaymentResponse refundPayment(Long paymentId) {
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("payment not found: " + paymentId));
+
+        final Long chargeId = payment.getRentCharge().getId();
+        RentCharge charge = rentChargeRepository.findByIdForUpdate(chargeId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "rent charge not found: " + chargeId));
+        Lease lease = charge.getLease();
+        authorizeChargeCreation(lease);
+
+        if (payment.getStatus() != PaymentStatus.COMPLETED) {
+            throw new InvalidPaymentException("only completed payments can be refunded");
+        }
+
+        if ("RAZORPAY".equalsIgnoreCase(payment.getGatewayProvider())
+                && payment.getGatewayPaymentId() != null
+                && razorpayGatewayClient != null) {
+            long paise = payment.getAmountPaise() != null
+                    ? payment.getAmountPaise()
+                    : payment.getAmount().multiply(BigDecimal.valueOf(100)).longValueExact();
+            var refund = razorpayGatewayClient.refundPayment(payment.getGatewayPaymentId(), paise);
+            payment.setRefundId(refund.id());
+        }
+
+        payment.setStatus(PaymentStatus.REFUNDED);
+        payment = paymentRepository.save(payment);
+
+        BigDecimal remainingPaid = paymentRepository.sumCompletedByRentChargeId(charge.getId());
+        if (remainingPaid.compareTo(charge.getAmount()) < 0) {
+            charge.setStatus(charge.getDueDate().isBefore(LocalDate.now())
+                    ? ChargeStatus.OVERDUE : ChargeStatus.PENDING);
+            rentChargeRepository.save(charge);
+        }
+
+        LedgerEntry refundEntry = new LedgerEntry();
+        refundEntry.setLease(lease);
+        refundEntry.setEntryType(LedgerEntryType.REFUND);
+        refundEntry.setAmount(payment.getAmount());
+        refundEntry.setDescription("Refund of payment #" + payment.getId());
+        refundEntry.setRentChargeId(charge.getId());
+        refundEntry.setPaymentId(payment.getId());
+        ledgerEntryRepository.save(refundEntry);
+
+        return PaymentResponse.from(payment);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PaymentHistoryItemResponse> getPaymentsForLease(Long leaseId) {
+        Lease lease = requireLease(leaseId);
+        authorizeLeaseRead(lease);
+        return paymentRepository.findByLeaseIdOrderByPaymentDateDesc(leaseId)
+                .stream()
+                .map(PaymentHistoryItemResponse::from)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<PaymentHistoryItemResponse> getMyPayments() {
+        Long userId = SecurityUtil.getCurrentUserId();
+        Role role = SecurityUtil.getCurrentUserRole();
+        List<Payment> payments = switch (role) {
+            case TENANT -> paymentRepository.findAllByTenant(userId);
+            case OWNER -> paymentRepository.findAllByOwner(userId);
+            case MANAGER -> paymentRepository.findAllByManager(userId);
+            case ADMIN, MAINTENANCE_STAFF -> throw new BillingAccessDeniedException(
+                    "administrators and maintenance staff do not have access to billing");
+        };
+        return payments.stream().map(PaymentHistoryItemResponse::from).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public BillingOverviewResponse getBillingOverview() {
+        Long userId = SecurityUtil.getCurrentUserId();
+        Role role = SecurityUtil.getCurrentUserRole();
+        LocalDate today = LocalDate.now();
+        YearMonth currentMonth = YearMonth.from(today);
+
+        List<Lease> leases = switch (role) {
+            case TENANT -> leaseRepository.findByTenantId(userId);
+            case OWNER -> leaseRepository.findByPropertyOwnerId(userId);
+            case MANAGER -> leaseRepository.findByManagerId(userId);
+            case ADMIN, MAINTENANCE_STAFF -> throw new BillingAccessDeniedException(
+                    "administrators and maintenance staff do not have access to billing");
+        };
+
+        List<Lease> activeLeases = leases.stream()
+                .filter(l -> "ACTIVE".equalsIgnoreCase(l.getStatus()))
+                .toList();
+
+        BigDecimal monthlyRentOrExpected = BigDecimal.ZERO;
+        BigDecimal currentMonthChargeTotal = BigDecimal.ZERO;
+        BigDecimal amountPaidThisMonth = BigDecimal.ZERO;
+        BigDecimal totalOutstanding = BigDecimal.ZERO;
+        BigDecimal overdueAmount = BigDecimal.ZERO;
+        int partiallyPaidCount = 0;
+        int upcomingDueCount = 0;
+        LocalDate earliestNextDue = null;
+
+        List<BillingOverviewResponse.LeaseBillingRow> leaseRows = new java.util.ArrayList<>();
+        List<RentChargeResponse> allChargeResponses = new java.util.ArrayList<>();
+
+        for (Lease lease : activeLeases) {
+            monthlyRentOrExpected = monthlyRentOrExpected.add(lease.getMonthlyRent());
+            List<RentCharge> charges = rentChargeRepository.findByLeaseIdOrderByBillingPeriodDesc(lease.getId());
+
+            Map<Long, BigDecimal> paidByCharge = new HashMap<>();
+            BigDecimal leaseOutstanding = BigDecimal.ZERO;
+            BigDecimal leaseCurrentCharge = BigDecimal.ZERO;
+            BigDecimal leasePaidThisMonth = BigDecimal.ZERO;
+            Long currentChargeId = null;
+            RentCharge currentPeriodCharge = null;
+
+            for (RentCharge rc : charges) {
+                BigDecimal paid = paymentRepository.sumCompletedByRentChargeId(rc.getId());
+                if (paid == null) paid = BigDecimal.ZERO;
+                paidByCharge.put(rc.getId(), paid);
+
+                RentChargeResponse resp = RentChargeResponse.from(rc, paid, today);
+                allChargeResponses.add(resp);
+
+                BigDecimal out = resp.outstandingAmount();
+                leaseOutstanding = leaseOutstanding.add(out);
+                totalOutstanding = totalOutstanding.add(out);
+
+                if ("OVERDUE".equals(resp.displayStatus())) {
+                    overdueAmount = overdueAmount.add(out);
+                } else if ("PARTIALLY_PAID".equals(resp.displayStatus())) {
+                    partiallyPaidCount++;
+                } else if ("UPCOMING".equals(resp.displayStatus()) || "DUE".equals(resp.displayStatus())) {
+                    upcomingDueCount++;
+                }
+
+                if (rc.getBillingYearMonth().equals(currentMonth)) {
+                    currentPeriodCharge = rc;
+                    currentChargeId = rc.getId();
+                    leaseCurrentCharge = leaseCurrentCharge.add(rc.getAmount());
+                    leasePaidThisMonth = leasePaidThisMonth.add(paid);
+                }
+            }
+
+            currentMonthChargeTotal = currentMonthChargeTotal.add(leaseCurrentCharge);
+            amountPaidThisMonth = amountPaidThisMonth.add(leasePaidThisMonth);
+
+            LocalDate nextDue = BillingScheduleCalculator.calculateNextDueDate(
+                    lease, charges, paidByCharge, today);
+            if (nextDue != null && (earliestNextDue == null || nextDue.isBefore(earliestNextDue))) {
+                earliestNextDue = nextDue;
+            }
+
+            String leaseStatus;
+            if (currentPeriodCharge != null) {
+                leaseStatus = BillingScheduleCalculator.computeDisplayStatus(
+                        currentPeriodCharge.getAmount(),
+                        paidByCharge.getOrDefault(currentPeriodCharge.getId(), BigDecimal.ZERO),
+                        currentPeriodCharge.getDueDate(),
+                        currentPeriodCharge.getStatus(),
+                        today);
+            } else if (leaseOutstanding.compareTo(BigDecimal.ZERO) > 0) {
+                leaseStatus = "OVERDUE";
+            } else {
+                leaseStatus = (nextDue != null && !nextDue.isAfter(today)) ? "DUE" : "UPCOMING";
+            }
+
+            leaseRows.add(new BillingOverviewResponse.LeaseBillingRow(
+                    lease.getId(),
+                    lease.getTenant().getName(),
+                    lease.getUnit().getProperty().getName(),
+                    lease.getUnit().getUnitNumber(),
+                    lease.getMonthlyRent(),
+                    BillingScheduleCalculator.resolveRentDueDay(lease),
+                    currentPeriodCharge != null ? currentPeriodCharge.getDueDate() : nextDue,
+                    leaseCurrentCharge,
+                    leasePaidThisMonth,
+                    leaseOutstanding,
+                    leaseStatus,
+                    currentChargeId
+            ));
+        }
+
+        String overallStatus;
+        if (overdueAmount.compareTo(BigDecimal.ZERO) > 0) {
+            overallStatus = "OVERDUE";
+        } else if (partiallyPaidCount > 0 || (amountPaidThisMonth.compareTo(BigDecimal.ZERO) > 0 && totalOutstanding.compareTo(BigDecimal.ZERO) > 0)) {
+            overallStatus = "PARTIALLY_PAID";
+        } else if (totalOutstanding.compareTo(BigDecimal.ZERO) > 0) {
+            overallStatus = (earliestNextDue != null && !earliestNextDue.isAfter(today)) ? "DUE" : "UPCOMING";
+        } else if (currentMonthChargeTotal.compareTo(BigDecimal.ZERO) > 0) {
+            overallStatus = "PAID";
+        } else {
+            overallStatus = (earliestNextDue != null && !earliestNextDue.isAfter(today)) ? "DUE" : "UPCOMING";
+        }
+
+        List<PaymentHistoryItemResponse> payments = getMyPayments();
+
+        return new BillingOverviewResponse(
+                role.name(),
+                monthlyRentOrExpected,
+                currentMonthChargeTotal,
+                amountPaidThisMonth,
+                totalOutstanding,
+                overdueAmount,
+                partiallyPaidCount,
+                upcomingDueCount,
+                earliestNextDue,
+                overallStatus,
+                leaseRows,
+                allChargeResponses,
+                payments
+        );
     }
 
     // ── LEDGER ───────────────────────────────────────────────────────────────
@@ -337,8 +648,8 @@ public class NewBillingService {
                         .orElseThrow(() -> new BillingAccessDeniedException(
                                 "manager is not assigned to this property"));
             }
-            case MAINTENANCE_STAFF -> throw new BillingAccessDeniedException(
-                    "maintenance staff do not have access to billing");
+            case ADMIN, MAINTENANCE_STAFF -> throw new BillingAccessDeniedException(
+                    "administrators and maintenance staff do not have access to billing");
         }
     }
 

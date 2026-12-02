@@ -86,9 +86,10 @@ class LeaseWorkflowTest {
         pendingApp.setStatus("PENDING");
         pendingApp = applicationRepository.save(pendingApp);
         Long appId = pendingApp.getId();
+        Long ownerId = unit.getProperty().getOwner().getId();
 
         assertThatThrownBy(() ->
-                leaseService.createLease(appId, LocalDate.now(), LocalDate.now().plusYears(1)))
+                leaseService.createLease(appId, LocalDate.now(), LocalDate.now().plusYears(1), ownerId, Role.OWNER))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("approved");
     }
@@ -102,9 +103,10 @@ class LeaseWorkflowTest {
     void duplicateLease_forSameApplication_isRejected() {
         Lease existing = activeLease();
         Long appId = existing.getApplication().getId();
+        Long ownerId = existing.getUnit().getProperty().getOwner().getId();
 
         assertThatThrownBy(() ->
-                leaseService.createLease(appId, LocalDate.now(), LocalDate.now().plusYears(1)))
+                leaseService.createLease(appId, LocalDate.now(), LocalDate.now().plusYears(1), ownerId, Role.OWNER))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("already exists");
     }
@@ -218,7 +220,7 @@ class LeaseWorkflowTest {
         Lease lease = activeLease();
         Long tenantId = lease.getTenant().getId();
 
-        List<Lease> leases = leaseService.getMyLeases(tenantId);
+        List<Lease> leases = leaseService.getMyLeases(tenantId, Role.TENANT);
 
         assertThat(leases).isNotNull();
         assertThat(leases).anyMatch(l -> l.getId().equals(lease.getId()));
@@ -234,15 +236,16 @@ class LeaseWorkflowTest {
         Lease existing = activeLease();
         Long appId = existing.getApplication().getId();
         LocalDate today = LocalDate.now();
+        Long ownerId = existing.getUnit().getProperty().getOwner().getId();
 
         // same date — rejected by duplicate-lease guard (lease already exists for this app)
         // OR by date validation — either way an exception is thrown
         assertThatThrownBy(() ->
-                leaseService.createLease(appId, today, today))
+                leaseService.createLease(appId, today, today, ownerId, Role.OWNER))
                 .isInstanceOf(Exception.class);
 
         assertThatThrownBy(() ->
-                leaseService.createLease(appId, today, today.minusDays(1)))
+                leaseService.createLease(appId, today, today.minusDays(1), ownerId, Role.OWNER))
                 .isInstanceOf(Exception.class);
     }
 

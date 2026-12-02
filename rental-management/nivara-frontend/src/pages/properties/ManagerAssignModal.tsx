@@ -4,8 +4,16 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { propertyService, userDirectoryService } from '../../services/propertyService';
 import type { ManagerAssignmentResponse, UserSummaryResponse } from '../../types/api';
-import { X, UserPlus, Trash2, User } from 'lucide-react';
+import { UserPlus, Trash2, User, ShieldCheck } from 'lucide-react';
 import LoadingSpinner from '../../components/ui/LoadingSpinner';
+import AppDropdown from '../../components/ui/AppDropdown';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '../../components/ui/Dialog';
 
 const schema = z.object({
   managerId: z.coerce.number().min(1, 'Select a manager'),
@@ -42,11 +50,14 @@ export default function ManagerAssignModal({
   }, []);
 
   const {
-    register,
+    setValue,
+    watch,
     handleSubmit,
     reset,
     formState: { errors, isSubmitting },
   } = useForm<FormData>({ resolver: zodResolver(schema) });
+
+  const selectedManagerId = watch('managerId');
 
   async function onAssign(data: FormData) {
     setServerError('');
@@ -63,6 +74,8 @@ export default function ManagerAssignModal({
   }
 
   async function handleRemove(managerId: number) {
+    const managerName = currentManagers.find((manager) => manager.managerId === managerId)?.managerName ?? 'this manager';
+    if (!confirm(`Remove ${managerName} from this property?`)) return;
     setRemovingId(managerId);
     setServerError('');
     try {
@@ -79,16 +92,14 @@ export default function ManagerAssignModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-warm-900/30 backdrop-blur-sm p-4">
-      <div className="card w-full max-w-lg p-6 shadow-soft">
-        <div className="mb-5 flex items-center justify-between">
-          <h2 className="font-display text-xl font-semibold text-warm-900 flex items-center gap-2">
-            <UserPlus size={20} className="text-terracotta-500" /> Manage Assignments
-          </h2>
-          <button onClick={onClose} className="btn-ghost p-1.5">
-            <X size={18} />
-          </button>
-        </div>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-lg p-5 sm:p-6">
+        <DialogHeader className="mb-5 pr-8">
+          <DialogTitle className="flex items-center gap-2">
+            <UserPlus size={20} className="text-[#71836a]" /> Manage assignments
+          </DialogTitle>
+        </DialogHeader>
+        <DialogClose />
 
         {serverError && (
           <div className="mb-4 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -142,23 +153,26 @@ export default function ManagerAssignModal({
           ) : (
             <form onSubmit={handleSubmit(onAssign)} className="space-y-4">
               <div>
-                <select className="input-field" {...register('managerId')}>
-                  <option value="">Select manager…</option>
-                  {eligible.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} — {m.email}
-                    </option>
-                  ))}
-                </select>
-                {errors.managerId && (
-                  <p className="mt-1.5 text-xs text-red-600">{errors.managerId.message}</p>
-                )}
+                <AppDropdown<number>
+                  placeholder="Select manager…"
+                  value={selectedManagerId ? Number(selectedManagerId) : null}
+                  options={eligible.map((m) => ({
+                    value: m.id,
+                    label: m.name,
+                    description: m.email,
+                    icon: ShieldCheck,
+                  }))}
+                  onChange={(val) => setValue('managerId', val, { shouldValidate: true })}
+                  error={errors.managerId?.message}
+                  searchable={eligible.length > 4}
+                  searchPlaceholder="Search manager by name or email…"
+                />
               </div>
               <div className="flex justify-end gap-3">
                 <button type="button" onClick={onClose} className="btn-secondary">
                   Close
                 </button>
-                <button type="submit" disabled={isSubmitting} className="btn-primary">
+                <button type="submit" disabled={isSubmitting} className="inline-flex h-10 items-center gap-2 bg-[#172F3B] px-4 text-sm font-semibold text-white transition hover:bg-[#284653] disabled:opacity-60">
                   <User size={15} />
                   {isSubmitting ? 'Assigning…' : 'Assign'}
                 </button>
@@ -171,7 +185,7 @@ export default function ManagerAssignModal({
             </div>
           )}
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

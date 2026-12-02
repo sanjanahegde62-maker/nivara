@@ -8,6 +8,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -30,8 +31,24 @@ public class LeaseController {
     public LeaseResponse createLease(
             @PathVariable Long applicationId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
-        return LeaseResponse.from(leaseService.createLease(applicationId, startDate, endDate));
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false) Integer rentDueDay) {
+        return LeaseResponse.from(leaseService.createLease(applicationId, startDate, endDate, rentDueDay,
+                SecurityUtil.getCurrentUserId(), SecurityUtil.getCurrentUserRole()));
+    }
+
+    /**
+     * Update lease rent due day and/or monthly rent for future billing periods.
+     * Historical rent charges remain unchanged.
+     */
+    @PatchMapping("/{leaseId}/rent-terms")
+    public LeaseResponse updateRentTerms(
+            @PathVariable Long leaseId,
+            @RequestParam(required = false) Integer rentDueDay,
+            @RequestParam(required = false) BigDecimal monthlyRent) {
+        return LeaseResponse.from(leaseService.updateRentTerms(
+                leaseId, rentDueDay, monthlyRent,
+                SecurityUtil.getCurrentUserId(), SecurityUtil.getCurrentUserRole()));
     }
 
     /**
@@ -57,7 +74,7 @@ public class LeaseController {
     @GetMapping("/my")
     public List<LeaseResponse> getMyLeases() {
         Long tenantId = SecurityUtil.getCurrentUserId();
-        return leaseService.getMyLeases(tenantId)
+        return leaseService.getMyLeases(tenantId, SecurityUtil.getCurrentUserRole())
                 .stream()
                 .map(LeaseResponse::from)
                 .toList();
@@ -80,7 +97,7 @@ public class LeaseController {
     @GetMapping("/property")
     public List<LeaseResponse> getPropertyLeases() {
         Long ownerId = SecurityUtil.getCurrentUserId();
-        return leaseService.getPropertyLeases(ownerId)
+        return leaseService.getPropertyLeases(ownerId, SecurityUtil.getCurrentUserRole())
                 .stream()
                 .map(LeaseResponse::from)
                 .toList();

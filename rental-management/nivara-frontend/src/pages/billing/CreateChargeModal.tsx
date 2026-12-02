@@ -3,7 +3,13 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { billingService } from '../../services/billingService';
-import { X } from 'lucide-react';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '../../components/ui/Dialog';
 
 const schema = z.object({
   billingMonth: z.string().regex(/^\d{4}-\d{2}$/, 'Format must be YYYY-MM'),
@@ -40,12 +46,12 @@ export default function CreateChargeModal({ leaseId, onClose, onCreated }: Props
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-warm-900/30 backdrop-blur-sm p-4">
-      <div className="card w-full max-w-sm p-6 shadow-soft">
-        <div className="mb-5 flex items-center justify-between">
-          <h2 className="font-display text-xl font-semibold text-warm-900">Create rent charge</h2>
-          <button onClick={onClose} className="btn-ghost p-1.5"><X size={18} /></button>
-        </div>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-sm p-5 sm:p-6">
+        <DialogHeader className="mb-5 pr-8">
+          <DialogTitle>Create rent charge</DialogTitle>
+        </DialogHeader>
+        <DialogClose />
         {serverError && (
           <div className="mb-4 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
             {serverError}
@@ -59,12 +65,12 @@ export default function CreateChargeModal({ leaseId, onClose, onCreated }: Props
           </div>
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
-            <button type="submit" disabled={isSubmitting} className="btn-primary">
+            <button type="submit" disabled={isSubmitting} className="h-10 rounded-lg bg-[#172F3B] px-4 text-sm font-semibold text-white transition hover:bg-[#284653] disabled:opacity-60">
               {isSubmitting ? 'Creating…' : 'Create charge'}
             </button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
