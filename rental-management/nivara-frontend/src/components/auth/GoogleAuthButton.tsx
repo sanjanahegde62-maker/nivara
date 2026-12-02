@@ -12,7 +12,12 @@ declare global {
             auto_select?: boolean;
             cancel_on_tap_outside?: boolean;
           }) => void;
-          prompt: (momentListener?: (notification: { isNotDisplayed: () => boolean; getNotDisplayedReason: () => string }) => void) => void;
+          prompt: (momentListener?: (notification: {
+            isNotDisplayed: () => boolean;
+            getNotDisplayedReason: () => string;
+            isSkippedMoment?: () => boolean;
+            isDismissedMoment?: () => boolean;
+          }) => void) => void;
           renderButton: (
             parent: HTMLElement,
             options: {
@@ -111,19 +116,20 @@ export default function GoogleAuthButton({
         },
       });
 
-      // Render standard hidden button to trigger programmatic click if needed
+      // Render Google's native button inside the interactive overlay container
       if (hiddenBtnRef.current) {
         hiddenBtnRef.current.innerHTML = '';
         window.google.accounts.id.renderButton(hiddenBtnRef.current, {
           type: 'standard',
+          theme: variant === 'dark' ? 'filled_black' : 'outline',
           size: 'large',
-          width: 320,
+          width: 400,
         });
       }
     } catch (e) {
       console.warn('Google GSI initialize error:', e);
     }
-  }, [isScriptLoaded, clientId]);
+  }, [isScriptLoaded, clientId, variant]);
 
   const handleClick = () => {
     if (disabled || isLoading) return;
@@ -143,38 +149,34 @@ export default function GoogleAuthButton({
     setIsLoading(true);
 
     try {
-      // Look for rendered Google button inside hidden container to trigger native popup
-      const googleBtn = hiddenBtnRef.current?.querySelector('div[role="button"]') as HTMLElement | null;
-      if (googleBtn) {
-        googleBtn.click();
-        // Reset loading state after popup opens
-        setTimeout(() => setIsLoading(false), 2000);
-      } else {
-        window.google.accounts.id.prompt((notification) => {
+      window.google.accounts.id.prompt((notification) => {
+        if (
+          notification.isNotDisplayed() ||
+          notification.isSkippedMoment?.() ||
+          notification.isDismissedMoment?.()
+        ) {
+          setIsLoading(false);
           if (notification.isNotDisplayed()) {
-            setIsLoading(false);
             onError(`Google prompt could not be displayed (${notification.getNotDisplayedReason()}).`);
           }
-        });
-        setTimeout(() => setIsLoading(false), 3000);
-      }
-    } catch (err) {
+        }
+      });
+      setTimeout(() => setIsLoading(false), 3000);
+    } catch {
       setIsLoading(false);
       onError('Could not open Google Sign-In prompt.');
     }
   };
 
   const isDark = variant === 'dark';
+  const busy = isLoading || disabled;
 
   return (
-    <div className="w-full">
-      {/* Hidden container for Google's native iframe/button hook */}
-      <div ref={hiddenBtnRef} className="hidden" aria-hidden="true" />
-
+    <div className="relative w-full">
       <button
         type="button"
         onClick={handleClick}
-        disabled={disabled || isLoading}
+        disabled={busy}
         className={`group relative flex h-12 w-full items-center justify-center gap-3 rounded border px-4 font-sans text-sm font-semibold transition-all duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60 ${
           isDark
             ? 'border-[#2c3d44] bg-[#172F3B] text-white hover:bg-[#203a47] active:bg-[#12242e] focus-visible:outline-[#708268]'
@@ -182,7 +184,7 @@ export default function GoogleAuthButton({
         }`}
         aria-label={label}
       >
-        {isLoading ? (
+        {busy ? (
           <Loader2 className="h-4 w-4 animate-spin text-current" />
         ) : (
           <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -204,8 +206,17 @@ export default function GoogleAuthButton({
             />
           </svg>
         )}
-        <span className="truncate">{isLoading ? 'Connecting to Google…' : label}</span>
+        <span className="truncate">{isLoading ? 'Connecting to Google...' : label}</span>
       </button>
+
+      {/* Transparent Google GSI button overlay so clicks trigger Google's native popup directly */}
+      <div
+        ref={hiddenBtnRef}
+        className={`absolute inset-0 flex items-center justify-center overflow-hidden opacity-[0.001] ${
+          !isScriptLoaded || !clientId || busy ? 'pointer-events-none' : ''
+        }`}
+        aria-hidden="true"
+      />
     </div>
   );
 }
