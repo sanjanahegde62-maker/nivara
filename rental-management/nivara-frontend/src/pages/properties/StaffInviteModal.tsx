@@ -27,9 +27,15 @@ interface Props {
   properties: PropertyResponse[];
   onClose: () => void;
   preselectedPropertyId?: number;
+  preselectedRole?: 'MANAGER' | 'MAINTENANCE_STAFF';
 }
 
-export default function StaffInviteModal({ properties, onClose, preselectedPropertyId }: Props) {
+export default function StaffInviteModal({
+  properties,
+  onClose,
+  preselectedPropertyId,
+  preselectedRole = 'MANAGER',
+}: Props) {
   const [invitations, setInvitations] = useState<InvitationResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [serverError, setServerError] = useState('');
@@ -46,7 +52,7 @@ export default function StaffInviteModal({ properties, onClose, preselectedPrope
   const { register, handleSubmit, watch, reset, formState: { errors, isSubmitting } } = useForm<FormData>({
     resolver: zodResolver(schema),
     defaultValues: {
-      role: 'MANAGER',
+      role: preselectedRole,
       propertyId: preselectedPropertyId || (properties[0]?.id || undefined),
     },
   });

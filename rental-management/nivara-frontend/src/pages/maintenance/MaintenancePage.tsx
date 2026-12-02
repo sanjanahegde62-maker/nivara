@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { maintenanceService } from '../../services/maintenanceService';
-import type { MaintenanceResponse } from '../../types/api';
+import { propertyService } from '../../services/propertyService';
+import type { MaintenanceResponse, PropertyResponse } from '../../types/api';
 import { useAuth } from '../../context/AuthContext';
 import LoadingSpinner from '../../components/ui/LoadingSpinner';
 import ErrorMessage from '../../components/ui/ErrorMessage';
@@ -10,6 +11,7 @@ import { format } from 'date-fns';
 import { Plus, AlertTriangle, UserPlus, CheckCircle, CheckCheck, Clock, UserCheck, Wrench } from 'lucide-react';
 import CreateMaintenanceModal from './CreateMaintenanceModal';
 import AssignStaffModal from './AssignStaffModal';
+import StaffInviteModal from '../properties/StaffInviteModal';
 import clsx from 'clsx';
 import type { Role } from '../../types/api';
 import PageHeader from '../../components/ui/PageHeader';
@@ -49,9 +51,21 @@ export default function MaintenancePage() {
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [assigningReq, setAssigningReq] = useState<MaintenanceResponse | null>(null);
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteProperties, setInviteProperties] = useState<PropertyResponse[]>([]);
   const [advancing, setAdvancing] = useState<number | null>(null);
   const [advanceError, setAdvanceError] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+
+  async function handleOpenInviteStaff() {
+    try {
+      const list = inviteProperties.length > 0 ? inviteProperties : await propertyService.list();
+      setInviteProperties(list);
+      setShowInviteModal(true);
+    } catch {
+      setAdvanceError('Could not load properties to issue a staff invitation.');
+    }
+  }
 
   function load() {
     setLoading(true);
@@ -114,6 +128,15 @@ export default function MaintenancePage() {
                 onChange={setStatusFilter}
                 title="Filter by status"
               />
+            )}
+            {user?.role === 'OWNER' && (
+              <button
+                type="button"
+                onClick={() => void handleOpenInviteStaff()}
+                className="inline-flex h-10 items-center gap-2 border border-[#d9ded9] bg-white px-4 text-sm font-semibold text-[#172F3B] transition hover:bg-[#F6F4EE]"
+              >
+                <UserPlus size={16} /> Invite staff
+              </button>
             )}
             {canCreate && (
               <button
@@ -272,6 +295,14 @@ export default function MaintenancePage() {
             setRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
             setAssigningReq(null);
           }}
+        />
+      )}
+
+      {showInviteModal && (
+        <StaffInviteModal
+          properties={inviteProperties}
+          preselectedRole="MAINTENANCE_STAFF"
+          onClose={() => setShowInviteModal(false)}
         />
       )}
     </div>
