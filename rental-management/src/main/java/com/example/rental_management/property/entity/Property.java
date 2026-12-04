@@ -48,6 +48,9 @@ public class Property {
     @Column(name = "map_file_size")
     private Long mapFileSize;
 
+    @Column(name = "map_data", columnDefinition = "BYTEA")
+    private byte[] mapData;
+
     @Column(name = "map_uploaded_at")
     private LocalDateTime mapUploadedAt;
     @Column(nullable = false,updatable = false)

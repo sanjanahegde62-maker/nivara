@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
 import org.springframework.http.HttpStatus;
@@ -122,11 +123,20 @@ public class PropertyImageServiceImpl implements PropertyImageService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid file path traversal");
         }
 
-        try (InputStream inputStream = file.getInputStream()) {
-            Files.copy(inputStream, targetLocation, StandardCopyOption.REPLACE_EXISTING);
+        byte[] fileBytes;
+        try {
+            fileBytes = file.getBytes();
         } catch (IOException e) {
-            log.error("Failed to store file: {}", uniqueFileName, e);
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to store image file");
+            log.error("Failed to read uploaded image bytes: {}", uniqueFileName, e);
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to read image file");
+        }
+
+        // Best-effort local disk cache; DB image_data is the durable source of truth
+        try {
+            Files.createDirectories(uploadDir);
+            Files.write(targetLocation, fileBytes);
+        } catch (IOException e) {
+            log.warn("Could not write local disk cache for image {}: {}", uniqueFileName, e.getMessage());
         }
 
         List<PropertyImage> existing = propertyImageRepository.findByPropertyIdOrderByDisplayOrderAscIdAsc(propertyId);
@@ -143,7 +153,8 @@ public class PropertyImageServiceImpl implements PropertyImageService {
         image.setFileName(uniqueFileName);
         image.setOriginalFileName(originalFilename);
         image.setContentType(determineContentType(file.getContentType(), extension));
-        image.setFileSize(file.getSize());
+        image.setFileSize((long) fileBytes.length);
+        image.setImageData(fileBytes);
         image.setCover(shouldBeCover);
         image.setDisplayOrder(order);
 
@@ -242,12 +253,18 @@ public class PropertyImageServiceImpl implements PropertyImageService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Resource loadImageAsResource(String fileName) {
-        try {
-            if (fileName.contains("..") || fileName.contains("/") || fileName.contains("\\")) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid file name");
-            }
+        if (fileName.contains("..") || fileName.contains("/") || fileName.contains("\\")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid file name");
+        }
 
+        Optional<PropertyImage> dbImage = propertyImageRepository.findByFileName(fileName);
+        if (dbImage.isPresent() && dbImage.get().getImageData() != null && dbImage.get().getImageData().length > 0) {
+            return new ByteArrayResource(dbImage.get().getImageData());
+        }
+
+        try {
             Path filePath = uploadDir.resolve(fileName).normalize();
             if (!filePath.startsWith(uploadDir)) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid file path traversal");
@@ -265,7 +282,12 @@ public class PropertyImageServiceImpl implements PropertyImageService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public String getContentType(String fileName) {
+        Optional<PropertyImage> dbImage = propertyImageRepository.findByFileName(fileName);
+        if (dbImage.isPresent() && dbImage.get().getContentType() != null && !dbImage.get().getContentType().isBlank()) {
+            return dbImage.get().getContentType();
+        }
         String ext = getFileExtension(fileName).toLowerCase();
         return switch (ext) {
             case "png" -> "image/png";

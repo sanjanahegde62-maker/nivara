@@ -13,6 +13,7 @@ import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
 import org.springframework.http.HttpStatus;
@@ -112,20 +113,30 @@ public class PropertyMapServiceImpl implements PropertyMapService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid file path traversal");
         }
 
-        try (InputStream inputStream = file.getInputStream()) {
-            Files.copy(inputStream, targetLocation, StandardCopyOption.REPLACE_EXISTING);
+        byte[] mapBytes;
+        try {
+            mapBytes = file.getBytes();
         } catch (IOException e) {
-            log.error("Failed to store map file: {}", uniqueFileName, e);
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to store map file");
+            log.error("Failed to read map file bytes: {}", uniqueFileName, e);
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to read map file");
+        }
+
+        // Best-effort local disk cache; DB map_data is the durable source of truth
+        try {
+            Files.createDirectories(uploadDir);
+            Files.write(targetLocation, mapBytes);
+        } catch (IOException e) {
+            log.warn("Could not write local disk cache for map {}: {}", uniqueFileName, e.getMessage());
         }
 
         String oldFileName = property.getMapFileName();
 
-        // Update entity with new file metadata
+        // Update entity with new file metadata and binary payload
         property.setMapFileName(uniqueFileName);
         property.setMapOriginalFileName(originalFilename);
         property.setMapContentType(file.getContentType() != null ? file.getContentType() : getFallbackContentType(extension));
-        property.setMapFileSize(file.getSize());
+        property.setMapFileSize((long) mapBytes.length);
+        property.setMapData(mapBytes);
         property.setMapUploadedAt(LocalDateTime.now());
         propertyRepository.save(property);
 
@@ -166,6 +177,7 @@ public class PropertyMapServiceImpl implements PropertyMapService {
         property.setMapOriginalFileName(null);
         property.setMapContentType(null);
         property.setMapFileSize(null);
+        property.setMapData(null);
         property.setMapUploadedAt(null);
         propertyRepository.save(property);
 
@@ -194,6 +206,10 @@ public class PropertyMapServiceImpl implements PropertyMapService {
         String fileName = property.getMapFileName();
         if (fileName == null || fileName.isBlank()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No map document uploaded for this property");
+        }
+
+        if (property.getMapData() != null && property.getMapData().length > 0) {
+            return new ByteArrayResource(property.getMapData());
         }
 
         Path filePath = uploadDir.resolve(fileName).normalize();

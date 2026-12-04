@@ -31,6 +31,9 @@ public class PropertyImage {
     @Column(name = "file_size", nullable = false)
     private Long fileSize;
 
+    @Column(name = "image_data", columnDefinition = "BYTEA")
+    private byte[] imageData;
+
     @Column(name = "is_cover", nullable = false)
     private boolean isCover;
 

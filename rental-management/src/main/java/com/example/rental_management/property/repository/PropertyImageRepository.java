@@ -17,6 +17,8 @@ public interface PropertyImageRepository extends JpaRepository<PropertyImage, Lo
 
     Optional<PropertyImage> findByIdAndPropertyId(Long id, Long propertyId);
 
+    Optional<PropertyImage> findByFileName(String fileName);
+
     void deleteByPropertyId(Long propertyId);
 
     @Modifying
