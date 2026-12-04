@@ -5,6 +5,7 @@ function isPublicAuthRequest(url?: string) {
   return (
     requestPath === '/auth/login' ||
     requestPath === '/auth/register' ||
+    requestPath === '/auth/google' ||
     requestPath === '/units/available'
   );
 }
@@ -16,6 +17,7 @@ function isPublicPage() {
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL ?? 'http://localhost:8080',
+  timeout: 30000,
   headers: { 'Content-Type': 'application/json' },
 });
 

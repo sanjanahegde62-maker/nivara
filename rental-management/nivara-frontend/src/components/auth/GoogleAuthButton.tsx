@@ -12,12 +12,6 @@ declare global {
             auto_select?: boolean;
             cancel_on_tap_outside?: boolean;
           }) => void;
-          prompt: (momentListener?: (notification: {
-            isNotDisplayed: () => boolean;
-            getNotDisplayedReason: () => string;
-            isSkippedMoment?: () => boolean;
-            isDismissedMoment?: () => boolean;
-          }) => void) => void;
           renderButton: (
             parent: HTMLElement,
             options: {
@@ -54,7 +48,8 @@ export default function GoogleAuthButton({
 }: GoogleAuthButtonProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [isScriptLoaded, setIsScriptLoaded] = useState(false);
-  const hiddenBtnRef = useRef<HTMLDivElement>(null);
+  const [scriptError, setScriptError] = useState(false);
+  const gsiContainerRef = useRef<HTMLDivElement>(null);
   const onSuccessRef = useRef(onSuccess);
   const onErrorRef = useRef(onError);
   onSuccessRef.current = onSuccess;
@@ -63,7 +58,6 @@ export default function GoogleAuthButton({
   const clientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? '';
 
   useEffect(() => {
-    // Check if script is already present
     if (window.google?.accounts?.id) {
       setIsScriptLoaded(true);
       return;
@@ -71,8 +65,14 @@ export default function GoogleAuthButton({
 
     const existingScript = document.getElementById('google-gsi-client');
     if (existingScript) {
-      existingScript.addEventListener('load', () => setIsScriptLoaded(true));
-      return;
+      const handleLoad = () => setIsScriptLoaded(true);
+      const handleErr = () => setScriptError(true);
+      existingScript.addEventListener('load', handleLoad);
+      existingScript.addEventListener('error', handleErr);
+      return () => {
+        existingScript.removeEventListener('load', handleLoad);
+        existingScript.removeEventListener('error', handleErr);
+      };
     }
 
     const script = document.createElement('script');
@@ -82,16 +82,32 @@ export default function GoogleAuthButton({
     script.defer = true;
     script.onload = () => setIsScriptLoaded(true);
     script.onerror = () => {
-      // Offline or blocked
+      setScriptError(true);
       setIsScriptLoaded(false);
     };
     document.body.appendChild(script);
   }, []);
 
   useEffect(() => {
-    if (!isScriptLoaded || !window.google?.accounts?.id || !clientId) {
+    if (!isScriptLoaded || !window.google?.accounts?.id || !clientId || !gsiContainerRef.current) {
       return;
     }
+
+    const renderGoogleButton = () => {
+      if (!gsiContainerRef.current || !window.google?.accounts?.id) return;
+      const containerWidth = gsiContainerRef.current.clientWidth || 360;
+      const buttonWidth = Math.min(Math.max(containerWidth, 220), 400);
+      gsiContainerRef.current.innerHTML = '';
+      window.google.accounts.id.renderButton(gsiContainerRef.current, {
+        type: 'standard',
+        theme: variant === 'dark' ? 'filled_black' : 'outline',
+        size: 'large',
+        text: label.toLowerCase().includes('sign up') ? 'signup_with' : 'continue_with',
+        shape: 'rectangular',
+        logo_alignment: 'left',
+        width: buttonWidth,
+      });
+    };
 
     try {
       window.google.accounts.id.initialize({
@@ -106,9 +122,18 @@ export default function GoogleAuthButton({
           try {
             await onSuccessRef.current(response.credential);
           } catch (err: unknown) {
+            const axiosErr = err as {
+              code?: string;
+              response?: { data?: { message?: string } };
+              request?: unknown;
+            };
             const message =
-              (err as { response?: { data?: { message?: string } } })?.response?.data?.message ??
-              'Google authentication failed. Please try again.';
+              axiosErr?.response?.data?.message ??
+              (axiosErr?.code === 'ECONNABORTED'
+                ? 'The server took too long to respond (it may be waking up). Please try again.'
+                : !axiosErr?.response && axiosErr?.request
+                  ? 'Unable to reach the Nivara server. Please try again.'
+                  : 'Google authentication failed. Please try again.');
             onErrorRef.current(message);
           } finally {
             setIsLoading(false);
@@ -116,77 +141,65 @@ export default function GoogleAuthButton({
         },
       });
 
-      // Render Google's native button inside the interactive overlay container
-      if (hiddenBtnRef.current) {
-        hiddenBtnRef.current.innerHTML = '';
-        window.google.accounts.id.renderButton(hiddenBtnRef.current, {
-          type: 'standard',
-          theme: variant === 'dark' ? 'filled_black' : 'outline',
-          size: 'large',
-          width: 400,
-        });
-      }
+      renderGoogleButton();
     } catch (e) {
       console.warn('Google GSI initialize error:', e);
     }
-  }, [isScriptLoaded, clientId, variant]);
+  }, [isScriptLoaded, clientId, variant, label]);
 
-  const handleClick = () => {
+  const handleFallbackClick = () => {
     if (disabled || isLoading) return;
-
     if (!clientId) {
       onError(
         'Google Sign-In is not configured. Set VITE_GOOGLE_CLIENT_ID in your environment variables to enable it.'
       );
       return;
     }
-
-    if (!isScriptLoaded || !window.google?.accounts?.id) {
-      onError('Google Sign-In services are still loading or unavailable. Please check your network.');
+    if (scriptError) {
+      onError('Google Sign-In script could not be loaded. Check your internet connection or ad blocker.');
       return;
     }
-
-    setIsLoading(true);
-
-    try {
-      window.google.accounts.id.prompt((notification) => {
-        if (
-          notification.isNotDisplayed() ||
-          notification.isSkippedMoment?.() ||
-          notification.isDismissedMoment?.()
-        ) {
-          setIsLoading(false);
-          if (notification.isNotDisplayed()) {
-            onError(`Google prompt could not be displayed (${notification.getNotDisplayedReason()}).`);
-          }
-        }
-      });
-      setTimeout(() => setIsLoading(false), 3000);
-    } catch {
-      setIsLoading(false);
-      onError('Could not open Google Sign-In prompt.');
-    }
+    onError('Google Sign-In is still initializing. Please try again in a moment.');
   };
 
   const isDark = variant === 'dark';
   const busy = isLoading || disabled;
+  const showOfficialButton = isScriptLoaded && !!clientId && !busy;
 
   return (
-    <div className="relative w-full">
-      <button
-        type="button"
-        onClick={handleClick}
-        disabled={busy}
-        className={`group relative flex h-12 w-full items-center justify-center gap-3 rounded border px-4 font-sans text-sm font-semibold transition-all duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60 ${
-          isDark
-            ? 'border-[#2c3d44] bg-[#172F3B] text-white hover:bg-[#203a47] active:bg-[#12242e] focus-visible:outline-[#708268]'
-            : 'border-[#d9ded9] bg-white text-[#172F3B] hover:border-[#172F3B]/30 hover:bg-[#fbfbf8] active:bg-[#f2efe9] focus-visible:outline-[#172F3B]'
-        }`}
-        aria-label={label}
-      >
-        {busy ? (
+    <div className="w-full">
+      {busy ? (
+        <button
+          type="button"
+          disabled
+          className={`flex h-12 w-full items-center justify-center gap-3 rounded border px-4 font-sans text-sm font-semibold opacity-75 cursor-not-allowed ${
+            isDark
+              ? 'border-[#2c3d44] bg-[#172F3B] text-white'
+              : 'border-[#d9ded9] bg-white text-[#172F3B]'
+          }`}
+          aria-label={label}
+        >
           <Loader2 className="h-4 w-4 animate-spin text-current" />
-        ) : (
+          <span className="truncate">{isLoading ? 'Signing in with Google...' : label}</span>
+        </button>
+      ) : null}
+
+      <div
+        ref={gsiContainerRef}
+        className={`flex w-full justify-center min-h-[44px] ${showOfficialButton ? '' : 'hidden'}`}
+      />
+
+      {!busy && !showOfficialButton && (
+        <button
+          type="button"
+          onClick={handleFallbackClick}
+          className={`flex h-12 w-full items-center justify-center gap-3 rounded border px-4 font-sans text-sm font-semibold transition-all duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
+            isDark
+              ? 'border-[#2c3d44] bg-[#172F3B] text-white hover:bg-[#203a47] focus-visible:outline-[#708268]'
+              : 'border-[#d9ded9] bg-white text-[#172F3B] hover:border-[#172F3B]/30 hover:bg-[#fbfbf8] focus-visible:outline-[#172F3B]'
+          }`}
+          aria-label={label}
+        >
           <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
             <path
               fill="#4285F4"
@@ -205,18 +218,9 @@ export default function GoogleAuthButton({
               d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
             />
           </svg>
-        )}
-        <span className="truncate">{isLoading ? 'Connecting to Google...' : label}</span>
-      </button>
-
-      {/* Transparent Google GSI button overlay so clicks trigger Google's native popup directly */}
-      <div
-        ref={hiddenBtnRef}
-        className={`absolute inset-0 flex items-center justify-center overflow-hidden opacity-[0.001] ${
-          !isScriptLoaded || !clientId || busy ? 'pointer-events-none' : ''
-        }`}
-        aria-hidden="true"
-      />
+          <span className="truncate">{label}</span>
+        </button>
+      )}
     </div>
   );
 }
