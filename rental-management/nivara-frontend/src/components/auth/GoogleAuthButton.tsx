@@ -11,6 +11,9 @@ declare global {
             callback: (response: { credential: string }) => void;
             auto_select?: boolean;
             cancel_on_tap_outside?: boolean;
+            ux_mode?: 'popup' | 'redirect';
+            use_fedcm_for_prompt?: boolean;
+            use_fedcm_for_button?: boolean;
           }) => void;
           renderButton: (
             parent: HTMLElement,
@@ -47,9 +50,11 @@ export default function GoogleAuthButton({
   variant = 'dark',
 }: GoogleAuthButtonProps) {
   const [isLoading, setIsLoading] = useState(false);
+  const [slowWait, setSlowWait] = useState(false);
   const [isScriptLoaded, setIsScriptLoaded] = useState(false);
   const [scriptError, setScriptError] = useState(false);
   const gsiContainerRef = useRef<HTMLDivElement>(null);
+  const initializedClientIdRef = useRef<string | null>(null);
   const onSuccessRef = useRef(onSuccess);
   const onErrorRef = useRef(onError);
   onSuccessRef.current = onSuccess;
@@ -89,29 +94,29 @@ export default function GoogleAuthButton({
   }, []);
 
   useEffect(() => {
-    if (!isScriptLoaded || !window.google?.accounts?.id || !clientId || !gsiContainerRef.current) {
+    if (!isLoading) {
+      setSlowWait(false);
       return;
     }
+    const timer = setTimeout(() => setSlowWait(true), 5000);
+    return () => clearTimeout(timer);
+  }, [isLoading]);
 
-    const renderGoogleButton = () => {
-      if (!gsiContainerRef.current || !window.google?.accounts?.id) return;
-      const containerWidth = gsiContainerRef.current.clientWidth || 360;
-      const buttonWidth = Math.min(Math.max(containerWidth, 220), 400);
-      gsiContainerRef.current.innerHTML = '';
-      window.google.accounts.id.renderButton(gsiContainerRef.current, {
-        type: 'standard',
-        theme: variant === 'dark' ? 'filled_black' : 'outline',
-        size: 'large',
-        text: label.toLowerCase().includes('sign up') ? 'signup_with' : 'continue_with',
-        shape: 'rectangular',
-        logo_alignment: 'left',
-        width: buttonWidth,
-      });
-    };
+  // Initialize GSI once per clientId so tab/label changes never cancel an active Google sign-in
+  useEffect(() => {
+    if (!isScriptLoaded || !window.google?.accounts?.id || !clientId) {
+      return;
+    }
+    if (initializedClientIdRef.current === clientId) {
+      return;
+    }
 
     try {
       window.google.accounts.id.initialize({
         client_id: clientId,
+        ux_mode: 'popup',
+        use_fedcm_for_prompt: false,
+        use_fedcm_for_button: false,
         callback: async (response) => {
           if (!response.credential) {
             onErrorRef.current('Google did not return a valid credential.');
@@ -140,10 +145,31 @@ export default function GoogleAuthButton({
           }
         },
       });
-
-      renderGoogleButton();
+      initializedClientIdRef.current = clientId;
     } catch (e) {
       console.warn('Google GSI initialize error:', e);
+    }
+  }, [isScriptLoaded, clientId]);
+
+  useEffect(() => {
+    if (!isScriptLoaded || !window.google?.accounts?.id || !clientId || !gsiContainerRef.current) {
+      return;
+    }
+    try {
+      const containerWidth = gsiContainerRef.current.clientWidth || 360;
+      const buttonWidth = Math.min(Math.max(containerWidth, 220), 400);
+      gsiContainerRef.current.innerHTML = '';
+      window.google.accounts.id.renderButton(gsiContainerRef.current, {
+        type: 'standard',
+        theme: variant === 'dark' ? 'filled_black' : 'outline',
+        size: 'large',
+        text: label.toLowerCase().includes('sign up') ? 'signup_with' : 'continue_with',
+        shape: 'rectangular',
+        logo_alignment: 'left',
+        width: buttonWidth,
+      });
+    } catch (e) {
+      console.warn('Google GSI renderButton error:', e);
     }
   }, [isScriptLoaded, clientId, variant, label]);
 
@@ -167,7 +193,7 @@ export default function GoogleAuthButton({
   const showOfficialButton = isScriptLoaded && !!clientId && !busy;
 
   return (
-    <div className="w-full">
+    <div className="w-full space-y-2">
       {busy ? (
         <button
           type="button"
@@ -180,7 +206,13 @@ export default function GoogleAuthButton({
           aria-label={label}
         >
           <Loader2 className="h-4 w-4 animate-spin text-current" />
-          <span className="truncate">{isLoading ? 'Signing in with Google...' : label}</span>
+          <span className="truncate">
+            {isLoading
+              ? slowWait
+                ? 'Waking up server, please wait...'
+                : 'Signing in with Google...'
+              : label}
+          </span>
         </button>
       ) : null}
 

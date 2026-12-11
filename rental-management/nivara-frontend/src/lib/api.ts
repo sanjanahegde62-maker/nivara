@@ -6,6 +6,13 @@ function isPublicAuthRequest(url?: string) {
     requestPath === '/auth/login' ||
     requestPath === '/auth/register' ||
     requestPath === '/auth/google' ||
+    requestPath === '/auth/forgot-password' ||
+    requestPath === '/auth/reset-password' ||
+    requestPath === '/auth/verify-email' ||
+    requestPath === '/auth/resend-verification' ||
+    requestPath === '/invitations/accept' ||
+    requestPath === '/invitations/accept-by-code' ||
+    requestPath === '/invitations/lookup' ||
     requestPath === '/units/available'
   );
 }
@@ -17,7 +24,7 @@ function isPublicPage() {
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL ?? 'http://localhost:8080',
-  timeout: 30000,
+  timeout: 65000,
   headers: { 'Content-Type': 'application/json' },
 });
 

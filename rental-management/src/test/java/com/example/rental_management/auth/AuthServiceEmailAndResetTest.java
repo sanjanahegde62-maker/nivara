@@ -149,16 +149,18 @@ class AuthServiceEmailAndResetTest {
     }
 
     @Test
-    void requestPasswordReset_forGoogleOnlyUser_sendsGoogleNoticeEmail() {
+    void requestPasswordReset_forGoogleOnlyUser_issuesResetTokenSoUserCanSetPassword() {
         sampleUser.setPasswordHash(null);
         sampleUser.setAuthProvider("GOOGLE");
         when(userRepository.findByEmailIgnoreCase("jane@example.com")).thenReturn(Optional.of(sampleUser));
+        when(passwordResetTokenRepository.findTopByUserIdOrderByCreatedAtDesc(10L)).thenReturn(Optional.empty());
 
         AuthMessageResponse response = authService.requestPasswordReset("jane@example.com");
 
         assertThat(response.success()).isTrue();
-        verify(emailService).sendGoogleAccountNoticeEmail("jane@example.com", "Jane Doe");
-        verifyNoInteractions(passwordResetTokenRepository);
+        verify(passwordResetTokenRepository).deleteByUserId(10L);
+        verify(passwordResetTokenRepository).save(any(PasswordResetToken.class));
+        verify(emailService).sendPasswordResetEmail(eq("jane@example.com"), eq("Jane Doe"), anyString());
     }
 
     @Test

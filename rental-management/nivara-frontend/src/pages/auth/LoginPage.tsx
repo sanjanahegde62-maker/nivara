@@ -20,6 +20,24 @@ const fieldClass = 'w-full border border-[#d9ded9] bg-white px-3.5 py-3 text-sm 
 const ROLES: Role[] = ['TENANT', 'OWNER', 'MANAGER', 'MAINTENANCE_STAFF'];
 const roleLabel = (role: Role) => role.toLowerCase().replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 
+function extractLoginError(err: unknown, fallback: string): string {
+  const axiosErr = err as {
+    code?: string;
+    response?: { data?: { message?: string } };
+    request?: unknown;
+  };
+  if (axiosErr?.response?.data?.message) {
+    return axiosErr.response.data.message;
+  }
+  if (axiosErr?.code === 'ECONNABORTED') {
+    return 'The server took too long to respond (it may be waking up). Please try again.';
+  }
+  if (!axiosErr?.response && axiosErr?.request) {
+    return 'Unable to reach the Nivara server. Please ensure the backend is running and try again.';
+  }
+  return fallback;
+}
+
 export default function LoginPage() {
   const { login, googleLogin, switchRole, logout } = useAuth();
   const navigate = useNavigate();
@@ -57,10 +75,7 @@ export default function LoginPage() {
       navigate('/dashboard');
     } catch (err: unknown) {
       logout();
-      const message =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ??
-        'We couldn’t sign you in with Google. Please try again.';
-      setServerError(message);
+      setServerError(extractLoginError(err, 'We couldn\'t sign you in with Google. Please try again.'));
     }
   }
 
@@ -86,10 +101,7 @@ export default function LoginPage() {
       navigate('/dashboard');
     } catch (err: unknown) {
       logout();
-      const message =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ??
-        'We couldn’t sign you in. Check your details and try again.';
-      setServerError(message);
+      setServerError(extractLoginError(err, 'We couldn\'t sign you in. Check your details and try again.'));
     }
   }
 
@@ -141,6 +153,16 @@ export default function LoginPage() {
                 <Mail size={13} />
                 {resendStatus === 'sending' ? 'Sending link…' : resendStatus === 'sent' ? 'Verification link sent!' : 'Resend verification email'}
               </button>
+            </div>
+          )}
+          {serverError.toLowerCase().includes('google') && (
+            <div className="pt-1">
+              <Link
+                to="/forgot-password"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#172F3B] underline decoration-[#8c3f32] hover:text-[#708268]"
+              >
+                Want to sign in with a password instead? Set a password via Forgot Password
+              </Link>
             </div>
           )}
         </div>

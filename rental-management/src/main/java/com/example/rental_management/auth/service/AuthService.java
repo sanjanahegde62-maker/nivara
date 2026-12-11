@@ -390,12 +390,6 @@ public class AuthService {
 
         User user = activeUser.get();
 
-        // If user is Google-only and has no password
-        if (user.getPasswordHash() == null) {
-            emailService.sendGoogleAccountNoticeEmail(user.getEmail(), user.getName());
-            return new AuthMessageResponse(genericMessage, true);
-        }
-
         // Cooldown check (60 seconds)
         Optional<PasswordResetToken> latestToken = passwordResetTokenRepository.findTopByUserIdOrderByCreatedAtDesc(user.getId());
         if (latestToken.isPresent()) {
