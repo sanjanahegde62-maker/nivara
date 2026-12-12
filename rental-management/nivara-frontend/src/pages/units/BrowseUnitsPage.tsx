@@ -95,6 +95,17 @@ export default function BrowseUnitsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [successId, setSuccessId] = useState<number | null>(null);
   const [applyError, setApplyError] = useState('');
+  const [failedImgUrls, setFailedImgUrls] = useState<Set<string>>(new Set());
+
+  function markImageFailed(url: string | null) {
+    if (!url) return;
+    setFailedImgUrls((prev) => {
+      if (prev.has(url)) return prev;
+      const next = new Set(prev);
+      next.add(url);
+      return next;
+    });
+  }
 
   useEffect(() => {
     if (!expandedUnit) {
@@ -260,7 +271,8 @@ export default function BrowseUnitsPage() {
       {!loading && !error && filtered.length > 0 && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((unit, idx) => {
-            const coverUrl = unit.propertyCoverImageUrl ? getImageUrl(unit.propertyCoverImageUrl) : null;
+            const rawCoverUrl = unit.propertyCoverImageUrl ? getImageUrl(unit.propertyCoverImageUrl) : null;
+            const coverUrl = rawCoverUrl && !failedImgUrls.has(rawCoverUrl) ? rawCoverUrl : null;
             const layoutId = `expandable-unit-card-${unit.unitId}`;
             return (
               <ScrollReveal key={unit.unitId} delayMs={(idx % 6) * 70}>
@@ -277,6 +289,7 @@ export default function BrowseUnitsPage() {
                       layoutId={`image-${layoutId}`}
                       src={coverUrl}
                       alt={unit.propertyName}
+                      onError={() => markImageFailed(coverUrl)}
                       className="h-full w-full object-cover"
                       variants={{ hover: { scale: 1.05 } }}
                       transition={{ duration: 0.3 }}
@@ -394,11 +407,13 @@ export default function BrowseUnitsPage() {
       <AnimatePresence>
         {expandedUnit && (() => {
           const gallery = expandedProperty?.images ?? [];
-          const activeImgUrl = gallery[activePhotoIdx]
+          const rawActiveImgUrl = gallery[activePhotoIdx]
             ? getImageUrl(gallery[activePhotoIdx].url)
             : expandedUnit.propertyCoverImageUrl
             ? getImageUrl(expandedUnit.propertyCoverImageUrl)
             : null;
+          const activeImgUrl =
+            rawActiveImgUrl && !failedImgUrls.has(rawActiveImgUrl) ? rawActiveImgUrl : null;
           const monthlyRent = Number(expandedUnit.monthlyRent);
           const annualRent = monthlyRent * 12;
           const unitStatus = expandedUnit.status ?? 'AVAILABLE';
@@ -434,6 +449,7 @@ export default function BrowseUnitsPage() {
                       layoutId={`image-expandable-unit-card-${expandedUnit.unitId}`}
                       src={activeImgUrl}
                       alt={expandedUnit.propertyName}
+                      onError={() => markImageFailed(activeImgUrl)}
                       className="h-full w-full object-cover"
                     />
                   ) : (

@@ -41,6 +41,8 @@ export default function ExpandablePropertyCard({
 
   const [isExpanded, setIsExpanded] = useState(false);
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
+  const [coverImgFailed, setCoverImgFailed] = useState(false);
+  const [failedModalUrls, setFailedModalUrls] = useState<Set<string>>(new Set());
 
   // Loaded full details (including units and full images list) when expanded
   const [units, setUnits] = useState<UnitResponse[]>([]);
@@ -89,8 +91,14 @@ export default function ExpandablePropertyCard({
   }, [isExpanded]);
 
   const coverUrl = property.coverImageUrl ? getImageUrl(property.coverImageUrl) : null;
+  const hasCoverImage = !!coverUrl && !coverImgFailed;
   const currentPhoto = images[activePhotoIdx];
   const activePhotoUrl = currentPhoto ? getImageUrl(currentPhoto.url) : coverUrl;
+  const showModalImage = !!activePhotoUrl && !failedModalUrls.has(activePhotoUrl);
+
+  useEffect(() => {
+    setCoverImgFailed(false);
+  }, [property.coverImageUrl]);
 
   // Format rent range
   const formatRentRange = () => {
@@ -141,16 +149,17 @@ export default function ExpandablePropertyCard({
       <motion.div
         layoutId={layoutId}
         onClick={() => setIsExpanded(true)}
-        className="group relative flex h-[390px] w-full cursor-pointer flex-col justify-between overflow-hidden rounded-xl border border-[#e7e5dc] bg-white shadow-sm transition-colors duration-300 hover:border-[#b9c4b3] hover:shadow-xl"
+        className="group relative flex min-h-[390px] w-full cursor-pointer flex-col justify-between overflow-hidden rounded-xl border border-[#e7e5dc] bg-white shadow-sm transition-colors duration-300 hover:border-[#b9c4b3] hover:shadow-xl dark:border-[#2c313d] dark:bg-[#121f26]"
         whileHover="hover"
       >
         {/* Background Image or Neutral Placeholder */}
-        {coverUrl ? (
+        {hasCoverImage ? (
           <div className="absolute inset-0 overflow-hidden bg-[#172F3B]">
             <motion.img
               layoutId={`image-${layoutId}`}
               src={coverUrl}
               alt={property.name}
+              onError={() => setCoverImgFailed(true)}
               className="h-full w-full object-cover"
               variants={{
                 hover: { scale: 1.05 },
@@ -161,64 +170,64 @@ export default function ExpandablePropertyCard({
             <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-black/15 opacity-85 transition-opacity group-hover:opacity-100" />
           </div>
         ) : (
-          <div className="absolute inset-0 flex flex-col justify-between bg-gradient-to-br from-[#faf8f4] to-[#ebe5da] p-6">
-            <div className="flex items-center justify-between">
-              <span className="rounded-full bg-[#172F3B]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#172F3B]">
-                {property.propertyType}
-              </span>
-              <span className="text-[11px] font-medium text-[#738080]">No photos uploaded</span>
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-[#faf8f4] to-[#ebe5da] pb-32 dark:from-[#16242c] dark:to-[#0f191f]">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[#e2dcd2] bg-white text-[#526b4d] shadow-sm dark:border-[#2c3d44] dark:bg-[#1a2b34] dark:text-[#9aaa91]">
+              <Building2 size={28} />
             </div>
-
-            <div className="my-auto flex flex-col items-center justify-center text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white shadow-sm text-[#526b4d] border border-[#e2dcd2]">
-                <Building2 size={28} />
-              </div>
-              <p className="mt-3 text-xs font-medium text-[#738080]">
-                Neutral placeholder — No photographs added
-              </p>
-            </div>
-            <div className="h-10" />
+            <p className="mt-2.5 text-xs font-medium text-[#738080] dark:text-[#9ea7b8]">
+              {coverImgFailed ? 'Property photo unavailable' : 'No photographs added yet'}
+            </p>
           </div>
         )}
 
         {/* Top Badges Bar */}
-        <div className="relative z-10 flex items-center justify-between p-4">
-          {coverUrl && (
-            <motion.span
-              layoutId={`subtitle-${layoutId}`}
-              className="rounded-full border border-white/15 bg-black/40 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#9aaa91] backdrop-blur-md"
-            >
-              {property.propertyType}
-            </motion.span>
-          )}
+        <div className="relative z-10 flex items-center justify-between gap-2 p-4">
+          <motion.span
+            layoutId={`subtitle-${layoutId}`}
+            className={`rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wider ${
+              hasCoverImage
+                ? 'border border-white/15 bg-black/40 text-[#9aaa91] backdrop-blur-md'
+                : 'bg-[#172F3B]/10 text-[#172F3B] dark:border dark:border-white/10 dark:bg-white/10 dark:text-[#9aaa91]'
+            }`}
+          >
+            {property.propertyType}
+          </motion.span>
 
-          {images.length > 0 && coverUrl && (
+          {hasCoverImage && images.length > 0 ? (
             <span className="flex items-center gap-1 rounded-full border border-white/10 bg-black/40 px-2.5 py-1 text-[11px] font-medium text-white/90 backdrop-blur-md">
               📷 {images.length} {images.length === 1 ? 'photo' : 'photos'}
+            </span>
+          ) : (
+            <span className="rounded-full border border-[#d9ded9] bg-white/80 px-2.5 py-1 text-[11px] font-medium text-[#738080] backdrop-blur-sm dark:border-white/10 dark:bg-black/30 dark:text-[#9ea7b8]">
+              {coverImgFailed ? 'Photo unavailable' : 'No photos'}
             </span>
           )}
         </div>
 
-        {/* Bottom Content Area (slide-up on hover like template) */}
+        {/* Bottom Content Area */}
         <div
-          className={`relative z-10 p-5 transition-transform duration-300 ${
-            coverUrl
-              ? 'text-white translate-y-2 group-hover:translate-y-0'
-              : 'text-[#172F3B] bg-white/90 backdrop-blur-sm border-t border-[#e2dcd2]'
+          className={`relative z-10 p-5 transition-colors duration-300 ${
+            hasCoverImage
+              ? 'text-white'
+              : 'border-t border-[#e2dcd2] bg-white/95 text-[#172F3B] backdrop-blur-sm dark:border-white/10 dark:bg-[#121f26]/95 dark:text-white'
           }`}
         >
           <div className="flex items-start justify-between gap-2">
             <motion.h3
               layoutId={`title-${layoutId}`}
               className={`font-display text-xl font-bold tracking-tight line-clamp-1 transition-colors ${
-                coverUrl ? 'text-white group-hover:text-[#c4d6c0]' : 'text-[#172F3B]'
+                hasCoverImage
+                  ? 'text-white group-hover:text-[#c4d6c0]'
+                  : 'text-[#172F3B] group-hover:text-[#526b4d] dark:text-white dark:group-hover:text-[#c4d6c0]'
               }`}
             >
               {property.name}
             </motion.h3>
             <span
               className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-transform duration-300 group-hover:scale-110 ${
-                coverUrl ? 'bg-white/15 text-white backdrop-blur-sm' : 'bg-[#172F3B] text-white'
+                hasCoverImage
+                  ? 'bg-white/15 text-white backdrop-blur-sm'
+                  : 'bg-[#172F3B] text-white dark:bg-white/15'
               }`}
               title="Click to expand"
             >
@@ -229,7 +238,7 @@ export default function ExpandablePropertyCard({
           <div className="mt-1.5 flex items-center justify-between gap-2">
             <div
               className={`flex items-center gap-1.5 text-xs line-clamp-1 min-w-0 ${
-                coverUrl ? 'text-white/80' : 'text-[#738080]'
+                hasCoverImage ? 'text-white/80' : 'text-[#738080] dark:text-white/75'
               }`}
             >
               <MapPin size={13} className="shrink-0 text-[#9aaa91]" />
@@ -246,36 +255,60 @@ export default function ExpandablePropertyCard({
                 mapContentType={property.mapContentType}
                 mapOriginalFileName={property.mapOriginalFileName}
                 mapFileSize={property.mapFileSize}
-                variant={coverUrl ? 'dark' : 'light'}
+                variant={hasCoverImage ? 'dark' : 'light'}
                 size="sm"
               />
             </div>
           </div>
 
           {/* Pricing & Units Stats */}
-          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
+          <div
+            className={`mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t pt-3 ${
+              hasCoverImage ? 'border-white/10' : 'border-[#e7e5dc] dark:border-white/10'
+            }`}
+          >
             <div className="flex flex-col">
-              <span className={`text-[10px] uppercase tracking-wider ${coverUrl ? 'text-white/60' : 'text-[#738080]'}`}>
+              <span
+                className={`text-[10px] uppercase tracking-wider ${
+                  hasCoverImage ? 'text-white/60' : 'text-[#738080] dark:text-white/60'
+                }`}
+              >
                 Rent Range
               </span>
-              <span className={`text-sm font-semibold ${coverUrl ? 'text-white' : 'text-[#172F3B]'}`}>
+              <span
+                className={`text-sm font-semibold ${
+                  hasCoverImage ? 'text-white' : 'text-[#172F3B] dark:text-white'
+                }`}
+              >
                 {formatRentRange()}
               </span>
             </div>
 
             <div className="flex flex-col text-right">
-              <span className={`text-[10px] uppercase tracking-wider ${coverUrl ? 'text-white/60' : 'text-[#738080]'}`}>
+              <span
+                className={`text-[10px] uppercase tracking-wider ${
+                  hasCoverImage ? 'text-white/60' : 'text-[#738080] dark:text-white/60'
+                }`}
+              >
                 Availability
               </span>
-              <span className="text-xs font-semibold text-[#9aaa91]">
+              <span
+                className={`text-xs font-semibold ${
+                  hasCoverImage ? 'text-[#9aaa91]' : 'text-[#526b4d] dark:text-[#9aaa91]'
+                }`}
+              >
                 {property.availableUnits ?? 0} available of {property.totalUnits ?? 0}
               </span>
             </div>
           </div>
 
           {/* Subtle click indicator */}
-          <div className="mt-3 flex items-center justify-end text-[11px] font-medium text-[#9aaa91] group-hover:translate-x-0.5 transition-transform">
-            <span>Explore details & units</span>
+          <div
+            className={`mt-3 flex items-center justify-end text-[11px] font-medium group-hover:translate-x-0.5 transition-transform ${
+              hasCoverImage ? 'text-[#9aaa91]' : 'text-[#526b4d] dark:text-[#9aaa91]'
+            }`}
+          >
+            <span>Explore details &amp; units</span>
             <ChevronRight size={13} className="ml-0.5" />
           </div>
         </div>
@@ -310,21 +343,26 @@ export default function ExpandablePropertyCard({
               <div className="relative flex h-72 w-full shrink-0 flex-col bg-[#0b1419] md:h-full md:w-[48%]">
                 {/* Main Active Photo */}
                 <div className="relative flex-1 overflow-hidden bg-[#0d171d]">
-                  {activePhotoUrl ? (
+                  {showModalImage ? (
                     <motion.img
                       layoutId={`image-${layoutId}`}
                       src={activePhotoUrl}
                       alt={property.name}
+                      onError={() =>
+                        setFailedModalUrls((prev) => new Set(prev).add(activePhotoUrl))
+                      }
                       className="h-full w-full object-cover"
                     />
                   ) : (
                     <div className="flex h-full flex-col items-center justify-center p-8 text-center text-[#82917a]">
                       <Building2 size={48} className="stroke-[1.5]" />
                       <p className="mt-3 text-sm font-medium text-white/80">
-                        No photos uploaded for this property
+                        {activePhotoUrl ? 'Property photo unavailable' : 'No photos uploaded for this property'}
                       </p>
                       <p className="text-xs text-[#738080]">
-                        Owner hasn't uploaded genuine photos yet.
+                        {activePhotoUrl
+                          ? 'The uploaded photo could not be loaded.'
+                          : "Owner hasn't uploaded genuine photos yet."}
                       </p>
                     </div>
                   )}

@@ -159,4 +159,51 @@ class PropertyImageServiceTest {
         assertTrue(captor.getValue().isCover());
         assertEquals(102L, captor.getValue().getId());
     }
+
+    @Test
+    void uploadImage_persistsImageBytesInDatabase() {
+        when(propertyImageRepository.findByPropertyIdOrderByDisplayOrderAscIdAsc(1L))
+                .thenReturn(Collections.emptyList());
+        when(propertyImageRepository.save(any(PropertyImage.class)))
+                .thenAnswer(inv -> {
+                    PropertyImage img = inv.getArgument(0);
+                    img.setId(301L);
+                    return img;
+                });
+
+        byte[] payload = new byte[]{1, 2, 3, 4, 5, 6};
+        MockMultipartFile file = new MockMultipartFile(
+                "files", "persisted.jpg", "image/jpeg", payload
+        );
+
+        service.uploadImage(1L, 10L, file, false, 0);
+
+        ArgumentCaptor<PropertyImage> captor = ArgumentCaptor.forClass(PropertyImage.class);
+        verify(propertyImageRepository).save(captor.capture());
+        assertArrayEquals(payload, captor.getValue().getImageData());
+        assertEquals((long) payload.length, captor.getValue().getFileSize());
+    }
+
+    @Test
+    void loadImageAsResource_servesFromDatabaseWhenDiskFileMissing() throws Exception {
+        byte[] dbBytes = "db-stored-image-bytes".getBytes();
+        PropertyImage img = new PropertyImage();
+        img.setId(401L);
+        img.setProperty(property);
+        img.setFileName("missing-from-disk.jpg");
+        img.setOriginalFileName("missing-from-disk.jpg");
+        img.setContentType("image/jpeg");
+        img.setFileSize((long) dbBytes.length);
+        img.setImageData(dbBytes);
+
+        when(propertyImageRepository.findByFileName("missing-from-disk.jpg"))
+                .thenReturn(Optional.of(img));
+
+        var resource = service.loadImageAsResource("missing-from-disk.jpg");
+
+        assertNotNull(resource);
+        assertTrue(resource.exists());
+        assertArrayEquals(dbBytes, resource.getInputStream().readAllBytes());
+        assertEquals("image/jpeg", service.getContentType("missing-from-disk.jpg"));
+    }
 }
